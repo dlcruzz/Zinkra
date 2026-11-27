@@ -6,7 +6,8 @@ import { scriptStats } from '../lib/insights'
 import { pctLabel, addDays, today } from '../lib/format'
 import { PageHead, Loading, ErrorBox, Field, AsyncButton, Empty, useConfirm } from '../components/ui'
 import { Icon } from '../lib/icons'
-import { colecaoDoModelo, ehColecaoDeModelo, nomeDoModelo } from '../lib/modelos'
+import { colecaoDoModelo, ehColecaoDeModelo, nomeDoModelo, preencherMensagem } from '../lib/modelos'
+import { CATALOG } from '../lib/nichos'
 
 export default function Playbooks() {
   useMeta('Empresa', 'Playbooks')
@@ -85,6 +86,7 @@ export default function Playbooks() {
               </div>
             ) : null}
             <div className="box">{cur.body}</div>
+            {ehColecaoDeModelo(cur.collection) ? <Previa body={cur.body} /> : null}
             <span className="lbl">Variáveis: [EMPRESA], [NOME], [NICHO], [BAIRRO], [CIDADE], [MES] vêm do lead. Nos modelos: [PLURAL] (ex.: dentistas), [PUBLICO], [ACAO] e [CONSEQUENCIA] mudam sozinhas conforme o nicho. Cobrança: [DESCRICAO], [VALOR], [DATA], [PIX].</span>
             {canEdit ? <button type="button" className="btn s g" style={{ width: 'max-content' }} onClick={async () => { if (await confirm('Arquivar este script? O histórico de envios continua.', { ok: 'Arquivar', danger: true })) archive('playbooks', cur.id) }}><Icon name="trash" size={13} />Arquivar</button> : null}
           </article>
@@ -125,28 +127,52 @@ function EditPlaybook({ p, cols, onClose, onSaved }) {
   )
 }
 
+// como a mensagem sai para um nicho (o sistema troca os campos sozinho)
+function Previa({ body }) {
+  const [nicho, setNicho] = useState('Dentista')
+  const nichos = useMemo(() => CATALOG.filter((c) => c.kind === 'profissional').map((c) => c.name), [])
+  return (
+    <div className="stack-s">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <span className="lbl">Como sai para o nicho</span>
+        <select className="in" style={{ height: 30, maxWidth: 220 }} value={nicho} onChange={(e) => setNicho(e.target.value)} aria-label="Nicho da prévia">{nichos.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+      </div>
+      <div className="box">{preencherMensagem(body, { niche: nicho, company: 'Nome da empresa', city: 'Santos' })}</div>
+    </div>
+  )
+}
+
+const CAMPOS = [['[PLURAL]', 'nicho no plural'], ['[PUBLICO]', 'quem o nicho atende'], ['[ACAO]', 'o que a pessoa quer fazer'], ['[CONSEQUENCIA]', 'o que perde sem site'], ['[EMPRESA]', 'nome da empresa'], ['[NOME]', 'nome do contato'], ['[CIDADE]', 'cidade']]
+
 function NovoModelo({ onClose, onSaved }) {
   const [nome, setNome] = useState('')
+  const [texto, setTexto] = useState('')
   return (
     <div className="erp-overlay center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal" role="dialog" aria-label="Novo modelo">
+      <div className="modal lg" role="dialog" aria-label="Novo modelo">
         <div className="modal-h"><h2 style={{ fontSize: 15 }}>Novo modelo de mensagem</h2><button type="button" className="btn ic s g" aria-label="Fechar" onClick={onClose}><Icon name="x" /></button></div>
         <div className="modal-b">
           <Field label="Nome do modelo (ex.: Prévia grátis)"><input className="in" autoFocus value={nome} onChange={(e) => setNome(e.target.value)} /></Field>
-          <span className="lbl">O modelo vale para todos os nichos, inclusive os que você criar depois. Ele nasce com um texto de abertura para você editar; os modelos antigos não são apagados. Depois use "Novo script" para acrescentar as outras mensagens: código 1 = lead sem site, 2 = lead com site, 3 = quando responde, F1 = retorno.</span>
+          <Field label="Mensagem de abertura"><textarea className="ta" rows={7} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva uma vez só. Use os campos abaixo para o sistema adaptar a cada nicho." /></Field>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {CAMPOS.map(([c, d]) => <button key={c} type="button" className="btn s" title={d} onClick={() => setTexto((t) => t + (t && !/\s$/.test(t) ? ' ' : '') + c)}>{c}</button>)}
+          </div>
+          {texto.trim() ? <Previa body={texto} /> : null}
+          <span className="lbl">O modelo vale para todos os nichos, inclusive os que você criar depois: os campos mudam sozinhos. Faltou algum dado do lead? O sistema tira o campo e a frase continua certa, nunca vai [CAMPO] para o cliente. Os modelos antigos não são apagados.</span>
         </div>
         <div className="modal-f">
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>
           <AsyncButton className="btn p" onClick={async () => {
             const n = nome.trim()
             if (!n) return notify('Dê um nome ao modelo.', 'err')
+            if (!texto.trim()) return notify('Escreva a mensagem de abertura.', 'err')
             const sigla = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z ]/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').toUpperCase().slice(0, 3) || 'MD'
             const todos = await fetchRows('playbooks', { select: 'code', order: null, limit: 5000 })
             let px = sigla
             const usado = (x) => todos.some((p) => new RegExp('^' + x + '(\\d|C\\d|F\\d)').test(p.code || ''))
             while (usado(px)) px += 'M' // só letras: o prefixo é lido pelo que vem antes do número
-            const r = await insert('playbooks', { collection: colecaoDoModelo(n), code: px + '1', title: 'Abertura (sem site)', when_to_use: 'lead sem site · 1º contato', body: 'Oi, [NOME], tudo bem? Sou o Danilo, da Zinkra. Crio sites para [PLURAL] em [CIDADE].\nPesquisei a [EMPRESA] no Google e não encontrei um site. [CONSEQUENCIA]\nPosso te mandar uma análise rápida, sem compromisso?' })
-            notify('Modelo criado. Edite o texto e acrescente as outras mensagens.', 'ok'); onSaved(r); onClose()
+            const r = await insert('playbooks', { collection: colecaoDoModelo(n), code: px + '1', title: 'Abertura', when_to_use: '1º contato', body: texto.trim() })
+            notify('Modelo criado. Já vale para todos os nichos.', 'ok'); onSaved(r); onClose()
           }}>Criar modelo</AsyncButton>
         </div>
       </div>

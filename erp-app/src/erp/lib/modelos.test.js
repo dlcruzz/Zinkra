@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pluralDoNicho, perfilDoNicho, variaveisDoModelo, listarModelos, scriptsDoModelo, FUNIL, colecaoDoModelo } from './modelos'
+import { pluralDoNicho, perfilDoNicho, variaveisDoModelo, listarModelos, scriptsDoModelo, colecaoDoModelo, preencherMensagem, temCampoSolto } from './modelos'
 
 describe('pluralDoNicho', () => {
   it('pluraliza nichos comuns', () => {
@@ -33,14 +33,34 @@ describe('modelos', () => {
     { collection: colecaoDoModelo('Antigo'), code: 'AT1', archived_at: '2026-01-01' },
     { collection: 'Arquitetos', code: 'AR1' },
   ]
-  it('lista modelos gerais e o funil, sem os arquivados', () => {
-    expect(listarModelos(pb).map((m) => m.nome)).toEqual(['Análise', 'Prévia', FUNIL])
+  it('lista só modelos gerais vivos', () => {
+    expect(listarModelos(pb).map((m) => m.nome)).toEqual(['Análise', 'Prévia'])
   })
-  it('modelo geral serve qualquer nicho', () => {
-    expect(scriptsDoModelo({ modelo: 'Análise', niche: 'Dentista', playbooks: pb, colecaoDoNicho: null }).itens).toHaveLength(2)
+  it('o modelo serve qualquer nicho', () => {
+    expect(scriptsDoModelo({ modelo: 'Análise', playbooks: pb })).toHaveLength(2)
   })
-  it('funil usa a coleção do nicho ou avisa', () => {
-    expect(scriptsDoModelo({ modelo: FUNIL, niche: 'Arquiteto', playbooks: pb, colecaoDoNicho: 'Arquitetos' }).itens).toHaveLength(1)
-    expect(scriptsDoModelo({ modelo: FUNIL, niche: 'Dentista', playbooks: pb, colecaoDoNicho: null }).aviso).toMatch(/não tem funil/)
+})
+
+describe('preencherMensagem', () => {
+  const corpo = 'Oi, [NOME], tudo bem? Sou o Danilo, da Zinkra. Crio sites para [PLURAL] em [CIDADE].\nPesquisei a [EMPRESA]. [CONSEQUENCIA]'
+  it('preenche tudo para um lead completo', () => {
+    const t = preencherMensagem(corpo, { niche: 'Dentista', company: 'Odonto X', city: 'Santos' })
+    expect(t).toContain('para dentistas em Santos')
+    expect(t).toContain('Pesquisei a Odonto X')
+    expect(temCampoSolto(t)).toBe(false)
+  })
+  it('sem cidade e sem nome continua funcional', () => {
+    const t = preencherMensagem(corpo, { niche: 'Nutricionista', company: 'Nutri Y' })
+    expect(t.startsWith('Oi, tudo bem?')).toBe(true)
+    expect(t).not.toMatch(/ em \./)
+    expect(temCampoSolto(t)).toBe(false)
+  })
+  it('nicho novo e campo desconhecido nunca vazam', () => {
+    const t = preencherMensagem('Olá [NOME]! Sites para [PLURAL]. [OUTRO] [VALOR]', { niche: 'Nicho inventado', company: 'Z' })
+    expect(temCampoSolto(t)).toBe(false)
+    expect(t).toContain('nichos inventados')
+  })
+  it('sem nenhum dado do lead', () => {
+    expect(temCampoSolto(preencherMensagem(corpo, {}))).toBe(false)
   })
 })

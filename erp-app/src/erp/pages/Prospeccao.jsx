@@ -4,19 +4,18 @@ import { useMeta } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, rpc, update, notify, emitChange } from '../lib/data'
 import { getPipelines, registerActivity, defaultLeadStage } from '../lib/automations'
-import { today, waLink, igLink, igDm, igHandle, fillTemplate, relDay, MONTHS, startOfMonth, endOfMonth, businessDays, inRange, localDay } from '../lib/format'
+import { today, waLink, igLink, igDm, igHandle, relDay, startOfMonth, endOfMonth, businessDays, inRange, localDay } from '../lib/format'
 import { Loading, ErrorBox, Bar, Badge, Select, AsyncButton, Field, Empty, CountUp, Seg, Modal } from '../components/ui'
 import { Icon } from '../lib/icons'
 import { usePacer, mmss } from '../lib/pacer'
 import { nicheStats, rankNiches, reasons, fmtPct, LEVEL, MODES, MIN_DATA, MIN_REPLIES } from '../lib/nicheScore'
 import { nicheKey, KIND_LABEL } from '../lib/nichos'
 import { rankPlaces } from '../lib/locais'
-import { FUNIL, ehColecaoDeModelo, listarModelos, scriptsDoModelo, variaveisDoModelo } from '../lib/modelos'
+import { listarModelos, preencherMensagem, scriptsDoModelo } from '../lib/modelos'
 import Potencial from '../components/Potencial'
 
 const CONTACT = new Set(['whatsapp', 'ligacao', 'email', 'visita'])
 const MOD_KEY = 'zk.prospeccao.modelo'
-const GENERIC = new Set(['Cobrança', 'Objeções', 'Prospecção'])
 
 // uma lista por canal: dá para rodar WhatsApp e Instagram ao mesmo tempo
 const SES_KEY = 'zk.prospeccao.sessao'
@@ -57,16 +56,6 @@ const readModelo = () => { try { return localStorage.getItem(MOD_KEY) || '' } ca
 const saveModelo = (m) => { try { localStorage.setItem(MOD_KEY, m) } catch { /* sem storage */ } }
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
-// coleção que combina com o nicho do lead (ex.: nicho "Arquiteto" → coleção "Arquitetos")
-function collectionForNiche(niche, cols) {
-  const n = nicheKey(niche)
-  if (!n) return null
-  // mesmo nome (singular/plural) ou mesma primeira palavra: "Contador" → "Contadores",
-  // "Estética automotiva" → "Estética automotiva", mas "Esteticista" não cai em "Estética automotiva"
-  const first = (x) => x.split(' ')[0]
-  return cols.find((c) => nicheKey(c) === n) || cols.find((c) => first(nicheKey(c)) === first(n)) || null
-}
-
 // prefixo dos códigos da coleção (AR1, ARF1… → "AR")
 function prefixOf(items) {
   const first = items.find((p) => /^[A-Z]+\d+$/.test(p.code || ''))
@@ -74,16 +63,14 @@ function prefixOf(items) {
 }
 
 // traduz o próximo passo genérico do lead (M1, F1, V2…) para o script equivalente da coleção
-// modelo geral: 1 = sem site, 2 = já tem site, 3 = quando responde, F1 = retorno. Funil do nicho: 1 abre, 2 apresenta.
-function codeForLead(lead, items, geral = false) {
+// modelo: 1 = sem site, 2 = já tem site, 3 = quando responde, F1 = retorno (o que faltar cai na primeira mensagem)
+function codeForLead(lead, items) {
   if (!items.length) return ''
   const codes = new Set(items.map((p) => p.code))
   const next = lead?.next_step_code || ''
   if (codes.has(next)) return next
   const px = prefixOf(items)
-  const map = geral
-    ? { M1: `${px}1`, M2: `${px}2`, F1: `${px}F1`, V2: `${px}3` }
-    : { M1: `${px}1`, M2: `${px}1`, F1: `${px}F1`, V2: `${px}2` }
+  const map = { M1: `${px}1`, M2: `${px}2`, F1: `${px}F1`, V2: `${px}3` }
   if (map[next] && codes.has(map[next])) return map[next]
   return items[0].code || ''
 }
@@ -155,22 +142,19 @@ export default function Prospeccao() {
   const otherFirst = firstOf(otherCh)
   const queue = queues[channel].filter((l) => !(otherFirst && l.id === otherFirst.id && otherCh === 'whatsapp'))
 
-  // funis por nicho (coleções antigas) × modelos gerais (valem para qualquer nicho)
-  const nicheCols = useMemo(() => (data ? Array.from(new Set(data.playbooks.filter((p) => !p.archived_at).map((p) => p.collection))).filter((c) => !GENERIC.has(c) && !ehColecaoDeModelo(c)).sort() : []), [data])
   const modelos = useMemo(() => (data ? listarModelos(data.playbooks) : []), [data])
   const active = queue.filter((l) => !skipped.includes(l.id))
   const lead = active[0]
-  // modelo em uso: o escolhido; se não existe mais, o primeiro modelo geral
-  const modelo = modelos.some((m) => m.nome === modeloSel) ? modeloSel : (modelos.find((m) => m.geral)?.nome || FUNIL)
-  const sel = useMemo(() => (data ? scriptsDoModelo({ modelo, niche: lead?.niche, playbooks: data.playbooks, colecaoDoNicho: collectionForNiche(lead?.niche, nicheCols) }) : { itens: [], colecao: '', aviso: '' }), [data, modelo, lead?.niche, nicheCols])
-  const geral = modelo !== FUNIL
+  // modelo em uso: o escolhido; se não existe mais, o primeiro
+  const modelo = modelos.some((m) => m.nome === modeloSel) ? modeloSel : (modelos[0]?.nome || '')
+  const itens = useMemo(() => (data && modelo ? scriptsDoModelo({ modelo, playbooks: data.playbooks }) : []), [data, modelo])
 
   // ao trocar de lead ou de modelo: escolhe a mensagem certa da sequência
   useEffect(() => {
     if (!data) return
     setCopied(''); setOpened(false)
-    setCode(codeForLead(lead, sel.itens, geral))
-  }, [lead?.id, data, modelo, sel.colecao]) // eslint-disable-line react-hooks/exhaustive-deps
+    setCode(codeForLead(lead, itens))
+  }, [lead?.id, data, modelo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // atalhos de teclado 1–4
   const actRef = useRef(null)
@@ -195,12 +179,8 @@ export default function Prospeccao() {
   const t = today()
   const dailyGoal = g ? (g.period === 'day' ? Number(g.target) : g.period === 'week' ? Number(g.target) / 5 : Number(g.target) / (businessDays(startOfMonth(t), endOfMonth(t)) || 22)) : 30
   const mins = Math.floor((Date.now() - started) / 60000)
-  const items = sel.itens
-  const vars = lead ? { ...variaveisDoModelo(lead.niche), EMPRESA: lead.company, NICHO: (lead.niche || '').toLowerCase(), BAIRRO: lead.neighborhood || 'sua região', NOME: '', CIDADE: lead.city || 'sua cidade', MES: MONTHS[new Date().getMonth()] } : {}
-  // sem nome do contato: "Falo com [NOME]" vira "Falo com o responsável"; "Oi, [NOME]!" vira "Oi!"
-  // scripts antigos citam "São Paulo" fixo: troca pela cidade do lead quando ele é de outro lugar
-  const localize = (t) => (lead?.city && !/^s[aã]o paulo$/i.test(lead.city.trim()) ? t.replace(/\b(em|de|aqui em|da região de) São Paulo\b/g, `$1 ${lead.city}`) : t)
-  const fill = (body) => (lead ? localize(fillTemplate(fillTemplate(body, vars), vars)).replace(/com (a |o )?\[NOME\],?/g, 'com o responsável').replace(/pra \[NOME\]/g, 'pro responsável').replace(/,? ?\[NOME\]/g, '').replace(/ ,/g, ',').replace(/ +([!?.])/g, '$1') : body)
+  const items = itens
+  const fill = (body) => (lead ? preencherMensagem(body, lead) : body)
   const pb = items.find((p) => p.code === code)
   const msg = pb ? fill(pb.body) : ''
   const wa = lead ? waLink(lead.phone, msg) : null
@@ -350,7 +330,7 @@ export default function Prospeccao() {
           <div className="prosp-right-h">
             <div className="stack-s" style={{ gap: 2 }}>
               <span className="lbl">Modelo de mensagem</span>
-              <Select value={modelo} onChange={(v) => setModelo(v || '')} options={modelos.map((m) => [m.nome, m.geral ? `${m.nome} (todos os nichos)` : `${m.nome} (só nichos com funil)`])} style={{ height: 34, minWidth: 200 }} />
+              <Select value={modelo} onChange={(v) => setModelo(v || '')} options={modelos.map((m) => [m.nome, `${m.nome} (${m.qtd} mensagens)`])} style={{ height: 34, minWidth: 200 }} />
             </div>
             {lead ? <span className="lbl" style={{ textAlign: 'right' }}>Preenchido para<br /><span style={{ color: 'var(--tx)' }}>{lead.company}</span></span> : null}
           </div>
@@ -389,7 +369,7 @@ export default function Prospeccao() {
                 </div>
               )
             })}
-            {!items.length ? <Empty icon="book">{sel.aviso || 'Esse modelo não tem mensagens.'} Veja em <Link to="/erp/playbooks">Playbooks</Link>.</Empty> : null}
+            {!items.length ? <Empty icon="book">{modelos.length ? 'Esse modelo não tem mensagens.' : 'Nenhum modelo criado.'} Crie em <Link to="/erp/playbooks">Playbooks</Link>.</Empty> : null}
           </div>
         </aside>
       </div>
@@ -505,11 +485,10 @@ function NovaProspeccao({ data, channel, bar, onStart, modelos, modelo, onModelo
 // cada modelo é uma abordagem completa; troque quando quiser testar outra, sem perder as anteriores
 function ModeloPicker({ data, modelos, modelo, onChange, niche }) {
   const aberturaDe = (m) => {
-    if (!m.geral) return 'Conversa por etapas, escrita para cada nicho (Arquitetos, Barbearias, Contadores…).'
     const col = 'Modelo: ' + m.nome
     const itens = data.playbooks.filter((p) => !p.archived_at && p.collection === col && p.code)
     const a = itens.find((p) => /1$/.test(p.code)) || itens[0]
-    return a ? fillTemplate(fillTemplate(a.body, { ...variaveisDoModelo(niche), CIDADE: 'sua cidade', EMPRESA: 'sua empresa' }), { CIDADE: 'sua cidade', EMPRESA: 'sua empresa' }).split('\n')[0] : ''
+    return a ? preencherMensagem(a.body, { niche: niche || 'Dentista', company: 'sua empresa', city: '' }).split('\n')[0] : ''
   }
   return (
     <div className="stack-s">
@@ -518,12 +497,12 @@ function ModeloPicker({ data, modelos, modelo, onChange, niche }) {
         {modelos.map((m) => (
           <button key={m.nome} type="button" role="radio" aria-checked={m.nome === modelo} onClick={() => onChange(m.nome)}
             className={`prosp-msg ${m.nome === modelo ? 'on' : ''}`} style={{ textAlign: 'left', cursor: 'pointer' }}>
-            <span style={{ fontSize: 13, fontWeight: 500 }}>{m.nome}{m.geral ? <span className="lbl"> · {m.qtd} mensagens · vale para todos os nichos</span> : <span className="lbl"> · só nichos com funil próprio</span>}</span>
+            <span style={{ fontSize: 13, fontWeight: 500 }}>{m.nome}<span className="lbl"> · {m.qtd} mensagens · vale para todos os nichos</span></span>
             <span className="lbl">{aberturaDe(m)}</span>
           </button>
         ))}
       </div>
-      <span className="lbl">Para testar outra abordagem, escolha outro modelo. Os modelos antigos continuam guardados em <Link to="/erp/playbooks">Playbooks</Link>.</span>
+      {!modelos.length ? <span className="lbl">Nenhum modelo ainda. Crie o primeiro em <Link to="/erp/playbooks">Playbooks</Link>.</span> : <span className="lbl">Para testar outra abordagem, escolha outro modelo. Os modelos antigos continuam guardados em <Link to="/erp/playbooks">Playbooks</Link>.</span>}
     </div>
   )
 }

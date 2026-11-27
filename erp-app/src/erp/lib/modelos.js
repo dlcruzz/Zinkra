@@ -2,11 +2,9 @@
 // QUALQUER nicho. O texto do modelo usa [PLURAL], [PUBLICO], [ACAO] e [CONSEQUENCIA], que mudam
 // conforme o nicho do lead. Assim um modelo novo já funciona para todos os nichos, inclusive os futuros.
 //
-// Os "funis do nicho" (coleções antigas, como Arquitetos e Barbearias) continuam existindo como um
-// modelo à parte, só para os nichos que têm um funil próprio.
 import { nicheInfo, nicheKey } from './nichos'
+import { fillTemplate, MONTHS } from './format'
 
-export const FUNIL = 'Funil do nicho'
 export const PREFIXO_MODELO = 'Modelo: '
 
 // coleção de um modelo geral: "Modelo: Análise sem compromisso"
@@ -73,25 +71,47 @@ export function variaveisDoModelo(niche) {
 }
 
 // ---- modelos disponíveis -------------------------------------------------------------------
-// playbooks: linhas da tabela. Retorna [{ nome, geral, colecao?, qtd }] (os gerais primeiro)
+// Todo modelo vale para todos os nichos. playbooks: linhas da tabela. Retorna [{ nome, qtd }]
 export function listarModelos(playbooks) {
   const por = new Map()
   ;(playbooks || []).filter((p) => !p.archived_at && p.code && ehColecaoDeModelo(p.collection)).forEach((p) => {
     const nome = nomeDoModelo(p.collection)
     por.set(nome, (por.get(nome) || 0) + 1)
   })
-  const gerais = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([nome, qtd]) => ({ nome, geral: true, qtd }))
-  return [...gerais, { nome: FUNIL, geral: false, qtd: 0 }]
+  return [...por.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([nome, qtd]) => ({ nome, qtd }))
 }
 
-// scripts que o modelo escolhido usa para o lead. Funil do nicho: coleção do nicho (se existir).
-// Devolve { itens, colecao, aviso }.
-export function scriptsDoModelo({ modelo, niche, playbooks, colecaoDoNicho }) {
-  const vivos = (playbooks || []).filter((p) => !p.archived_at && p.code)
-  if (modelo && modelo !== FUNIL) {
-    const col = colecaoDoModelo(modelo)
-    return { itens: vivos.filter((p) => p.collection === col), colecao: col, aviso: '' }
-  }
-  if (colecaoDoNicho) return { itens: vivos.filter((p) => p.collection === colecaoDoNicho), colecao: colecaoDoNicho, aviso: '' }
-  return { itens: [], colecao: '', aviso: `O nicho ${niche || 'deste lead'} não tem funil próprio. Escolha um modelo geral.` }
+// scripts que o modelo escolhido usa (os mesmos para qualquer nicho)
+export function scriptsDoModelo({ modelo, playbooks }) {
+  const col = colecaoDoModelo(modelo)
+  return (playbooks || []).filter((p) => !p.archived_at && p.code && p.collection === col)
 }
+
+// ---- preenchimento da mensagem -------------------------------------------------------------
+// Garante que NENHUM [CAMPO] chega ao cliente. Faltou o dado? Entra uma versão que funciona sozinha:
+// sem nome do contato → "Oi, tudo bem?" ; sem cidade → some o "em [CIDADE]" ; sem bairro → "sua região".
+export function preencherMensagem(body, lead = {}, agora = new Date()) {
+  const cidade = String(lead?.city || '').trim()
+  const bairro = String(lead?.neighborhood || '').trim()
+  const nicho = String(lead?.niche || '').trim()
+  let t = fillTemplate(String(body || ''), variaveisDoModelo(nicho)) // [CONSEQUENCIA] traz [CIDADE] dentro
+  t = cidade
+    ? t.replace(/\[CIDADE\]/g, cidade)
+    : t.replace(/\s+(aqui em|em|de|na|no|da região de)\s+\[CIDADE\]/g, '').replace(/\[CIDADE\]/g, 'sua região')
+  t = fillTemplate(t, {
+    EMPRESA: String(lead?.company || '').trim() || 'sua empresa',
+    NICHO: nicho.toLowerCase() || 'sua área',
+    BAIRRO: bairro || 'sua região',
+    MES: MONTHS[agora.getMonth()],
+  })
+  // scripts antigos citavam "São Paulo" fixo: troca pela cidade do lead quando ele é de outro lugar
+  if (cidade && !/^s[aã]o paulo$/i.test(cidade)) t = t.replace(/\b(em|de|aqui em|da região de) São Paulo\b/g, `$1 ${cidade}`)
+  // sem nome do contato: "Falo com [NOME]" vira "Falo com o responsável"; "Oi, [NOME]!" vira "Oi!"
+  t = t.replace(/com (a |o )?\[NOME\],?/g, 'com o responsável').replace(/pra \[NOME\]/g, 'pro responsável').replace(/,? ?\[NOME\]/g, '')
+  // rede de segurança: qualquer outro [CAMPO] que sobrou é retirado
+  t = t.replace(/ ?\[[A-ZÇÃÕÉÊÍÓÚ_]+\]/g, '')
+  return t.replace(/[ \t]{2,}/g, ' ').replace(/ +([,!?.])/g, '$1').replace(/ +\n/g, '\n').trim()
+}
+
+// o texto ainda tem algum [CAMPO] solto? (usado para avisar em Playbooks)
+export const temCampoSolto = (texto) => /\[[A-ZÇÃÕÉÊÍÓÚ_]+\]/.test(String(texto || ''))
