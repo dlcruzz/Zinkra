@@ -6,6 +6,7 @@ import { scriptStats } from '../lib/insights'
 import { pctLabel, addDays, today } from '../lib/format'
 import { PageHead, Loading, ErrorBox, Field, AsyncButton, Empty, useConfirm } from '../components/ui'
 import { Icon } from '../lib/icons'
+import { colecaoDoModelo, ehColecaoDeModelo, nomeDoModelo } from '../lib/modelos'
 
 export default function Playbooks() {
   useMeta('Empresa', 'Playbooks')
@@ -14,6 +15,7 @@ export default function Playbooks() {
   const [col, setCol] = useState('')
   const [sel, setSel] = useState(null)
   const [edit, setEdit] = useState(null)
+  const [novoModelo, setNovoModelo] = useState(false)
   const canEdit = auth.isTotal('playbooks')
 
   const { data, loading, error, reload } = useData(async () => ({
@@ -35,14 +37,20 @@ export default function Playbooks() {
   return (
     <div className="page">
       <PageHead title="Playbooks" sub="Scripts, objeções e checklists. A sessão de prospecção puxa as mensagens daqui e mede qual converte mais.">
+        {canEdit ? <button type="button" className="btn" onClick={() => setNovoModelo(true)}>Novo modelo</button> : null}
         {canEdit ? <button type="button" className="btn p" onClick={() => setEdit({ collection: col || 'Prospecção', code: '', title: '', when_to_use: '', body: '' })}>Novo script</button> : null}
       </PageHead>
       <div className="cols">
         <nav aria-label="Coleções" className="card" style={{ flex: '0 1 220px', padding: 8, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {cols.map((c) => (
-            <button key={c} type="button" className={`nav-item ${c === col ? 'on' : ''}`} style={{ border: 0, background: c === col ? undefined : 'transparent', cursor: 'pointer', textAlign: 'left' }} onClick={() => setCol(c)}>
-              <span>{c}</span><span className="cnt">{data.list.filter((p) => p.collection === c).length}</span>
-            </button>
+          {[['Modelos (valem para todos os nichos)', cols.filter(ehColecaoDeModelo)], ['Funis por nicho', cols.filter((c) => !ehColecaoDeModelo(c) && !['Cobrança', 'Objeções', 'Prospecção'].includes(c))], ['Gerais', cols.filter((c) => ['Cobrança', 'Objeções', 'Prospecção'].includes(c))]].filter(([, l]) => l.length).map(([titulo, lista]) => (
+            <React.Fragment key={titulo}>
+              <span className="lbl" style={{ padding: '8px 10px 2px' }}>{titulo}</span>
+              {lista.map((c) => (
+                <button key={c} type="button" className={`nav-item ${c === col ? 'on' : ''}`} style={{ border: 0, background: c === col ? undefined : 'transparent', cursor: 'pointer', textAlign: 'left' }} onClick={() => setCol(c)}>
+                  <span>{ehColecaoDeModelo(c) ? nomeDoModelo(c) : c}</span><span className="cnt">{data.list.filter((p) => p.collection === c).length}</span>
+                </button>
+              ))}
+            </React.Fragment>
           ))}
         </nav>
         <div className="card" style={{ flex: '1 1 280px', minWidth: 0, overflow: 'hidden' }}>
@@ -77,11 +85,12 @@ export default function Playbooks() {
               </div>
             ) : null}
             <div className="box">{cur.body}</div>
-            <span className="lbl">Variáveis: [EMPRESA], [NOME], [NICHO], [BAIRRO], [MES] são preenchidas com os dados do lead. Cobrança: [DESCRICAO], [VALOR], [DATA], [PIX].</span>
+            <span className="lbl">Variáveis: [EMPRESA], [NOME], [NICHO], [BAIRRO], [CIDADE], [MES] vêm do lead. Nos modelos: [PLURAL] (ex.: dentistas), [PUBLICO], [ACAO] e [CONSEQUENCIA] mudam sozinhas conforme o nicho. Cobrança: [DESCRICAO], [VALOR], [DATA], [PIX].</span>
             {canEdit ? <button type="button" className="btn s g" style={{ width: 'max-content' }} onClick={async () => { if (await confirm('Arquivar este script? O histórico de envios continua.', { ok: 'Arquivar', danger: true })) archive('playbooks', cur.id) }}><Icon name="trash" size={13} />Arquivar</button> : null}
           </article>
         ) : null}
       </div>
+      {novoModelo ? <NovoModelo onClose={() => setNovoModelo(false)} onSaved={(r) => { setCol(r.collection); setSel(r.id) }} /> : null}
       {edit ? <EditPlaybook p={edit} cols={cols} onClose={() => setEdit(null)} onSaved={(r) => { setCol(r.collection); setSel(r.id) }} /> : null}
     </div>
   )
@@ -110,6 +119,35 @@ function EditPlaybook({ p, cols, onClose, onSaved }) {
             const r = p.id ? await update('playbooks', p.id, body) : await insert('playbooks', body)
             notify('Script salvo.', 'ok'); onSaved(r); onClose()
           }}>Salvar</AsyncButton>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function NovoModelo({ onClose, onSaved }) {
+  const [nome, setNome] = useState('')
+  return (
+    <div className="erp-overlay center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal" role="dialog" aria-label="Novo modelo">
+        <div className="modal-h"><h2 style={{ fontSize: 15 }}>Novo modelo de mensagem</h2><button type="button" className="btn ic s g" aria-label="Fechar" onClick={onClose}><Icon name="x" /></button></div>
+        <div className="modal-b">
+          <Field label="Nome do modelo (ex.: Prévia grátis)"><input className="in" autoFocus value={nome} onChange={(e) => setNome(e.target.value)} /></Field>
+          <span className="lbl">O modelo vale para todos os nichos, inclusive os que você criar depois. Ele nasce com um texto de abertura para você editar; os modelos antigos não são apagados. Depois use "Novo script" para acrescentar as outras mensagens: código 1 = lead sem site, 2 = lead com site, 3 = quando responde, F1 = retorno.</span>
+        </div>
+        <div className="modal-f">
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <AsyncButton className="btn p" onClick={async () => {
+            const n = nome.trim()
+            if (!n) return notify('Dê um nome ao modelo.', 'err')
+            const sigla = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z ]/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').toUpperCase().slice(0, 3) || 'MD'
+            const todos = await fetchRows('playbooks', { select: 'code', order: null, limit: 5000 })
+            let px = sigla
+            const usado = (x) => todos.some((p) => new RegExp('^' + x + '(\\d|C\\d|F\\d)').test(p.code || ''))
+            while (usado(px)) px += 'M' // só letras: o prefixo é lido pelo que vem antes do número
+            const r = await insert('playbooks', { collection: colecaoDoModelo(n), code: px + '1', title: 'Abertura (sem site)', when_to_use: 'lead sem site · 1º contato', body: 'Oi, [NOME], tudo bem? Sou o Danilo, da Zinkra. Crio sites para [PLURAL] em [CIDADE].\nPesquisei a [EMPRESA] no Google e não encontrei um site. [CONSEQUENCIA]\nPosso te mandar uma análise rápida, sem compromisso?' })
+            notify('Modelo criado. Edite o texto e acrescente as outras mensagens.', 'ok'); onSaved(r); onClose()
+          }}>Criar modelo</AsyncButton>
         </div>
       </div>
     </div>

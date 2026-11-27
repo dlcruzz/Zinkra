@@ -11,10 +11,11 @@ import { usePacer, mmss } from '../lib/pacer'
 import { nicheStats, rankNiches, reasons, fmtPct, LEVEL, MODES, MIN_DATA, MIN_REPLIES } from '../lib/nicheScore'
 import { nicheKey, KIND_LABEL } from '../lib/nichos'
 import { rankPlaces } from '../lib/locais'
+import { FUNIL, ehColecaoDeModelo, listarModelos, scriptsDoModelo, variaveisDoModelo } from '../lib/modelos'
 import Potencial from '../components/Potencial'
 
 const CONTACT = new Set(['whatsapp', 'ligacao', 'email', 'visita'])
-const COL_KEY = 'zk.prospeccao.playbook'
+const MOD_KEY = 'zk.prospeccao.modelo'
 const GENERIC = new Set(['Cobrança', 'Objeções', 'Prospecção'])
 
 // uma lista por canal: dá para rodar WhatsApp e Instagram ao mesmo tempo
@@ -52,8 +53,8 @@ const readCh = () => { try { return localStorage.getItem(CH_KEY) || 'whatsapp' }
 const saveCh = (c) => { try { localStorage.setItem(CH_KEY, c) } catch { /* sem storage */ } }
 const firstPending = (l) => !l.last_contact_at && (!l.next_step_code || FIRST.has(l.next_step_code))
 
-const readCol = () => { try { return localStorage.getItem(COL_KEY) || '' } catch { return '' } }
-const saveCol = (c) => { try { localStorage.setItem(COL_KEY, c) } catch { /* sem storage */ } }
+const readModelo = () => { try { return localStorage.getItem(MOD_KEY) || '' } catch { return '' } }
+const saveModelo = (m) => { try { localStorage.setItem(MOD_KEY, m) } catch { /* sem storage */ } }
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 // coleção que combina com o nicho do lead (ex.: nicho "Arquiteto" → coleção "Arquitetos")
@@ -73,13 +74,16 @@ function prefixOf(items) {
 }
 
 // traduz o próximo passo genérico do lead (M1, F1, V2…) para o script equivalente da coleção
-function codeForLead(lead, items) {
+// modelo geral: 1 = sem site, 2 = já tem site, 3 = quando responde, F1 = retorno. Funil do nicho: 1 abre, 2 apresenta.
+function codeForLead(lead, items, geral = false) {
   if (!items.length) return ''
   const codes = new Set(items.map((p) => p.code))
   const next = lead?.next_step_code || ''
   if (codes.has(next)) return next
   const px = prefixOf(items)
-  const map = { M1: `${px}1`, M2: `${px}1`, F1: `${px}F1`, V2: `${px}2` }
+  const map = geral
+    ? { M1: `${px}1`, M2: `${px}2`, F1: `${px}F1`, V2: `${px}3` }
+    : { M1: `${px}1`, M2: `${px}1`, F1: `${px}F1`, V2: `${px}2` }
   if (map[next] && codes.has(map[next])) return map[next]
   return items[0].code || ''
 }
@@ -88,7 +92,7 @@ export default function Prospeccao() {
   useMeta('Comercial', 'Prospecção')
   const auth = useAuth()
   const [skippedBy, setSkippedBy] = useState({ whatsapp: [], instagram: [] })
-  const [col, setColState] = useState(readCol)
+  const [modeloSel, setModeloSel] = useState(readModelo)
   const [code, setCode] = useState('')
   const [copied, setCopied] = useState('')
   const [opened, setOpened] = useState(false)
@@ -109,7 +113,7 @@ export default function Prospeccao() {
   const setSkipped = (f) => setSkippedBy((m) => ({ ...m, [channel]: typeof f === 'function' ? f(m[channel]) : f }))
   const setSes = (v) => { const nv = v ? { ...v, channel } : null; setSesBy((m) => ({ ...m, [channel]: nv })); saveSes(channel, nv); setSkipped([]) }
 
-  const setCol = (c) => { setColState(c); saveCol(c) }
+  const setModelo = (m) => { setModeloSel(m); saveModelo(m) }
 
   useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(i) }, [])
 
@@ -151,20 +155,22 @@ export default function Prospeccao() {
   const otherFirst = firstOf(otherCh)
   const queue = queues[channel].filter((l) => !(otherFirst && l.id === otherFirst.id && otherCh === 'whatsapp'))
 
-  const cols = useMemo(() => (data ? Array.from(new Set(data.playbooks.map((p) => p.collection))).sort() : []), [data])
+  // funis por nicho (coleções antigas) × modelos gerais (valem para qualquer nicho)
+  const nicheCols = useMemo(() => (data ? Array.from(new Set(data.playbooks.filter((p) => !p.archived_at).map((p) => p.collection))).filter((c) => !GENERIC.has(c) && !ehColecaoDeModelo(c)).sort() : []), [data])
+  const modelos = useMemo(() => (data ? listarModelos(data.playbooks) : []), [data])
   const active = queue.filter((l) => !skipped.includes(l.id))
   const lead = active[0]
+  // modelo em uso: o escolhido; se não existe mais, o primeiro modelo geral
+  const modelo = modelos.some((m) => m.nome === modeloSel) ? modeloSel : (modelos.find((m) => m.geral)?.nome || FUNIL)
+  const sel = useMemo(() => (data ? scriptsDoModelo({ modelo, niche: lead?.niche, playbooks: data.playbooks, colecaoDoNicho: collectionForNiche(lead?.niche, nicheCols) }) : { itens: [], colecao: '', aviso: '' }), [data, modelo, lead?.niche, nicheCols])
+  const geral = modelo !== FUNIL
 
-  // ao trocar de lead: escolhe o playbook do nicho (se existir) e a mensagem certa da sequência
+  // ao trocar de lead ou de modelo: escolhe a mensagem certa da sequência
   useEffect(() => {
     if (!data) return
     setCopied(''); setOpened(false)
-    const byNiche = collectionForNiche(lead?.niche, cols.filter((c) => !GENERIC.has(c)))
-    const c = byNiche || (cols.includes(col) ? col : cols.find((x) => !GENERIC.has(x)) || cols[0] || '')
-    if (c !== col) setCol(c)
-    const items = data.playbooks.filter((p) => p.collection === c && p.code)
-    setCode(codeForLead(lead, items))
-  }, [lead?.id, data]) // eslint-disable-line react-hooks/exhaustive-deps
+    setCode(codeForLead(lead, sel.itens, geral))
+  }, [lead?.id, data, modelo, sel.colecao]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // atalhos de teclado 1–4
   const actRef = useRef(null)
@@ -180,21 +186,21 @@ export default function Prospeccao() {
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>
   if (loading || !data) return <Loading page rows={6} />
   const bar = <ChannelBar channel={channel} onChange={setChannel} sesBy={sesBy} pacers={pacers} left={{ whatsapp: queues.whatsapp.filter((l) => !skippedBy.whatsapp.includes(l.id)).length, instagram: queues.instagram.filter((l) => !skippedBy.instagram.includes(l.id)).length }} />
-  if (!ses) return <NovaProspeccao data={data} channel={channel} bar={bar} onStart={setSes} />
+  if (!ses) return <NovaProspeccao data={data} channel={channel} bar={bar} onStart={setSes} modelos={modelos} modelo={modelo} onModelo={setModelo} />
 
-  const { P, playbooks, acts, goals } = data
+  const { P, acts, goals } = data
   const contactsToday = acts.filter((a) => CONTACT.has(a.type)).length
   const repliesToday = acts.filter((a) => a.result === 'respondeu').length
   const g = goals.find((x) => !x.archived_at && x.user_id === auth.uid && x.metric === 'contatos')
   const t = today()
   const dailyGoal = g ? (g.period === 'day' ? Number(g.target) : g.period === 'week' ? Number(g.target) / 5 : Number(g.target) / (businessDays(startOfMonth(t), endOfMonth(t)) || 22)) : 30
   const mins = Math.floor((Date.now() - started) / 60000)
-  const items = playbooks.filter((p) => p.collection === col && p.code)
-  const vars = lead ? { EMPRESA: lead.company, NICHO: (lead.niche || '').toLowerCase(), BAIRRO: lead.neighborhood || 'sua região', NOME: '', CIDADE: lead.city || 'sua cidade', MES: MONTHS[new Date().getMonth()] } : {}
+  const items = sel.itens
+  const vars = lead ? { ...variaveisDoModelo(lead.niche), EMPRESA: lead.company, NICHO: (lead.niche || '').toLowerCase(), BAIRRO: lead.neighborhood || 'sua região', NOME: '', CIDADE: lead.city || 'sua cidade', MES: MONTHS[new Date().getMonth()] } : {}
   // sem nome do contato: "Falo com [NOME]" vira "Falo com o responsável"; "Oi, [NOME]!" vira "Oi!"
   // scripts antigos citam "São Paulo" fixo: troca pela cidade do lead quando ele é de outro lugar
   const localize = (t) => (lead?.city && !/^s[aã]o paulo$/i.test(lead.city.trim()) ? t.replace(/\b(em|de|aqui em|da região de) São Paulo\b/g, `$1 ${lead.city}`) : t)
-  const fill = (body) => (lead ? localize(fillTemplate(body, vars)).replace(/com (a |o )?\[NOME\],?/g, 'com o responsável').replace(/pra \[NOME\]/g, 'pro responsável').replace(/,? ?\[NOME\]/g, '').replace(/ ,/g, ',').replace(/ +([!?.])/g, '$1') : body)
+  const fill = (body) => (lead ? localize(fillTemplate(fillTemplate(body, vars), vars)).replace(/com (a |o )?\[NOME\],?/g, 'com o responsável').replace(/pra \[NOME\]/g, 'pro responsável').replace(/,? ?\[NOME\]/g, '').replace(/ ,/g, ',').replace(/ +([!?.])/g, '$1') : body)
   const pb = items.find((p) => p.code === code)
   const msg = pb ? fill(pb.body) : ''
   const wa = lead ? waLink(lead.phone, msg) : null
@@ -343,8 +349,8 @@ export default function Prospeccao() {
         <aside className="card prosp-right" aria-label="Mensagens do playbook">
           <div className="prosp-right-h">
             <div className="stack-s" style={{ gap: 2 }}>
-              <span className="lbl">Playbook desta sessão</span>
-              <Select value={col} onChange={(v) => { const c = v || ''; setCol(c); setCode(codeForLead(lead, playbooks.filter((p) => p.collection === c && p.code))) }} options={cols} style={{ height: 34, minWidth: 200 }} />
+              <span className="lbl">Modelo de mensagem</span>
+              <Select value={modelo} onChange={(v) => setModelo(v || '')} options={modelos.map((m) => [m.nome, m.geral ? `${m.nome} (todos os nichos)` : `${m.nome} (só nichos com funil)`])} style={{ height: 34, minWidth: 200 }} />
             </div>
             {lead ? <span className="lbl" style={{ textAlign: 'right' }}>Preenchido para<br /><span style={{ color: 'var(--tx)' }}>{lead.company}</span></span> : null}
           </div>
@@ -383,7 +389,7 @@ export default function Prospeccao() {
                 </div>
               )
             })}
-            {!items.length ? <Empty icon="book">Nenhuma mensagem com código nesta coleção. Crie em <Link to="/erp/playbooks">Playbooks</Link>.</Empty> : null}
+            {!items.length ? <Empty icon="book">{sel.aviso || 'Esse modelo não tem mensagens.'} Veja em <Link to="/erp/playbooks">Playbooks</Link>.</Empty> : null}
           </div>
         </aside>
       </div>
@@ -394,7 +400,7 @@ export default function Prospeccao() {
 }
 
 // ---------- início: escolher público e local ----------
-function NovaProspeccao({ data, channel, bar, onStart }) {
+function NovaProspeccao({ data, channel, bar, onStart, modelos, modelo, onModelo }) {
   const auth = useAuth()
   const t = today()
   const { P, leads } = data
@@ -458,6 +464,7 @@ function NovaProspeccao({ data, channel, bar, onStart }) {
             <Field label="Bairro"><Select value={hood} onChange={(v) => setHood(v || '')} placeholder="Todos os bairros" options={hoods.map((x) => [x.label, `${x.label} (${x.n})`])} disabled={!city} /></Field>
             <Field label="Quantos leads"><input type="number" min="1" className="in num" value={n} onChange={(e) => setN(Number(e.target.value) || 0)} /></Field>
           </div>
+          <ModeloPicker data={data} modelos={modelos} modelo={modelo} onChange={onModelo} niche={niche} />
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <span className="lbl">{avail.length ? `${avail.length} lead(s) ${ig ? 'com Instagram ' : ''}disponíveis com esse filtro, nunca puxados para a fila.` : niche ? 'Nenhum lead disponível com esse filtro. Capte mais em Captação.' : niches.length ? 'Escolha um público para começar.' : ig ? 'Nenhum lead com Instagram ainda. Capte em Captação → Onde captar: Instagram.' : 'Escolha um público para começar.'}</span>
             <AsyncButton className="btn p" disabled={!niche || !avail.length || n < 1} onClick={start}><Icon name="play" size={14} />Iniciar prospecção ({Math.min(n, avail.length)})</AsyncButton>
@@ -490,6 +497,33 @@ function NovaProspeccao({ data, channel, bar, onStart }) {
           ) : null}
         </div>
       </div>
+    </div>
+  )
+}
+
+// ---------- escolha do modelo de mensagem ----------
+// cada modelo é uma abordagem completa; troque quando quiser testar outra, sem perder as anteriores
+function ModeloPicker({ data, modelos, modelo, onChange, niche }) {
+  const aberturaDe = (m) => {
+    if (!m.geral) return 'Conversa por etapas, escrita para cada nicho (Arquitetos, Barbearias, Contadores…).'
+    const col = 'Modelo: ' + m.nome
+    const itens = data.playbooks.filter((p) => !p.archived_at && p.collection === col && p.code)
+    const a = itens.find((p) => /1$/.test(p.code)) || itens[0]
+    return a ? fillTemplate(fillTemplate(a.body, { ...variaveisDoModelo(niche), CIDADE: 'sua cidade', EMPRESA: 'sua empresa' }), { CIDADE: 'sua cidade', EMPRESA: 'sua empresa' }).split('\n')[0] : ''
+  }
+  return (
+    <div className="stack-s">
+      <span className="lbl">Modelo de mensagem desta prospecção</span>
+      <div className="stack-s" role="radiogroup" aria-label="Modelo de mensagem">
+        {modelos.map((m) => (
+          <button key={m.nome} type="button" role="radio" aria-checked={m.nome === modelo} onClick={() => onChange(m.nome)}
+            className={`prosp-msg ${m.nome === modelo ? 'on' : ''}`} style={{ textAlign: 'left', cursor: 'pointer' }}>
+            <span style={{ fontSize: 13, fontWeight: 500 }}>{m.nome}{m.geral ? <span className="lbl"> · {m.qtd} mensagens · vale para todos os nichos</span> : <span className="lbl"> · só nichos com funil próprio</span>}</span>
+            <span className="lbl">{aberturaDe(m)}</span>
+          </button>
+        ))}
+      </div>
+      <span className="lbl">Para testar outra abordagem, escolha outro modelo. Os modelos antigos continuam guardados em <Link to="/erp/playbooks">Playbooks</Link>.</span>
     </div>
   )
 }
