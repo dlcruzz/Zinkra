@@ -164,6 +164,13 @@ const somaMeses = (iso, n) => {
 export const datasDeCobranca = (item, hoje = today()) =>
   Array.from({ length: mesesCobrados(item, hoje) }, (_, k) => somaMeses(item.starts_on, k))
 
+// próxima cobrança depois de hoje (ou a primeira, se ainda não começou); null se já terminou
+export function proximaCobranca(item, hoje = today()) {
+  if (!item?.starts_on) return null
+  const data = hoje < item.starts_on ? item.starts_on : somaMeses(item.starts_on, mesesCobrados({ ...item, kind: 'mensalidade', ends_on: null }, hoje))
+  return item.ends_on && data > item.ends_on ? null : data
+}
+
 // Financeiro SaaS: produtos próprios da Zinkra com assinatura mensal.
 //   mrr = soma das assinaturas vigentes hoje; emAberto = mensalidades já vencidas sem recebimento ligado.
 export function resumoSaas({ produtos = [], assinaturas = [], recebimentos = [] } = {}, hoje = today()) {
@@ -223,7 +230,7 @@ function livroDoProjeto(dados, hoje) {
   const jaFoi = (d) => d <= hoje
   const itens = []
   const descontos = []
-  for (const v of dados.valores) {
+  for (const v of dados.valores || []) {
     const base = { criado: v.created_at || '', tipo: v.kind, descricao: v.description || TIPOS_VALOR[v.kind] || 'Valor', id: v.id }
     const valor = Number(v.amount_cents) || 0
     if (v.kind === 'mensalidade') { datasDeCobranca(v, hoje).forEach((data) => itens.push({ ...base, data, bruto: valor })); continue }
@@ -247,30 +254,34 @@ function livroDoProjeto(dados, hoje) {
   const taxaTotal = taxaDoCartao(dados.cartao, total)
   const liquido = total - taxaTotal
   const comissao = dados.parceiro ? comissaoTotal(dados.parceiro, total, liquido) : 0
-  const abatimentos = dados.parceiro ? dados.abatimentos.filter((a) => jaFoi(a.on_date || hoje)) : []
+  const abatimentos = dados.parceiro ? (dados.abatimentos || []).filter((a) => jaFoi(a.on_date || hoje)) : []
   const comissaoDevida = Math.max(0, comissao - soma(abatimentos.filter((a) => !a.recebimento_id)))
   const taxas = repartir(taxaTotal, itens.map((i) => i.liquidoDeDesconto))
   itens.forEach((i, n) => { i.taxa = taxas[n]; i.aReceber = i.liquidoDeDesconto - i.taxa })
   const previstas = repartir(comissaoDevida, itens.map((i) => i.aReceber))
   itens.forEach((i, n) => { i.comissaoPrevista = previstas[n]; i.aberto = i.aReceber; i.alocacoes = [] })
 
-  const entradas = dados.recebimentos
-    .map((r) => ({ id: r.id, data: r.received_on || hoje, criado: r.created_at || '', valor: Number(r.amount_cents) || 0, acerto: ehAcerto(r), descricao: r.notes || r.method || 'Recebimento' }))
+  const entradas = (dados.recebimentos || [])
+    .map((r) => ({ id: r.id, valorId: r.valor_id || null, data: r.received_on || hoje, criado: r.created_at || '', valor: Number(r.amount_cents) || 0, acerto: ehAcerto(r), descricao: r.notes || r.method || 'Recebimento' }))
     .filter((r) => jaFoi(r.data))
     .sort(porData)
-  // cada entrada paga as vendas da mais antiga para a mais nova; a comissão devida acompanha o que entrou
+  const pagar = (item, e, limite) => {
+    const tira = Math.min(limite, item.aberto)
+    if (tira <= 0) return 0
+    item.aberto -= tira
+    item.alocacoes.push({ entrada: e, valor: tira })
+    e.alocacoes.push({ itemData: item.data, valor: tira })
+    return tira
+  }
+  // Na ordem das datas: o recebimento que aponta para um item paga primeiro o que está em aberto nele (numa
+  // mensalidade, o mês mais antigo); o resto vai das vendas mais antigas para as mais novas. A comissão acompanha.
   let acumulado = 0, atribuida = 0, k = 0
   for (const e of entradas) {
-    let resto = e.valor
     e.alocacoes = []
+    let resto = e.valor
+    if (e.valorId) for (const item of itens) if (item.id === e.valorId) resto -= pagar(item, e, resto)
     while (resto > 0 && k < itens.length) {
-      const tira = Math.min(resto, itens[k].aberto)
-      if (tira > 0) {
-        itens[k].aberto -= tira
-        itens[k].alocacoes.push({ entrada: e, valor: tira })
-        e.alocacoes.push({ itemData: itens[k].data, valor: tira })
-        resto -= tira
-      }
+      resto -= pagar(itens[k], e, resto)
       if (!itens[k].aberto) k += 1
     }
     e.excesso = resto
@@ -279,7 +290,7 @@ function livroDoProjeto(dados, hoje) {
     e.comissao = ateAqui - atribuida
     atribuida = ateAqui
   }
-  const pagamentos = (dados.parceiro ? dados.pagamentos : [])
+  const pagamentos = (dados.parceiro ? dados.pagamentos || [] : [])
     .map((p) => ({ id: p.id, data: p.paid_on || hoje, criado: p.created_at || '', valor: Number(p.amount_cents) || 0, descricao: p.notes || 'Pagamento de comissão' }))
     .filter((p) => jaFoi(p.data))
   // o que já foi pago (em dinheiro ou por acerto) cobre a comissão das entradas mais antigas primeiro
@@ -416,6 +427,114 @@ export function resultado(w, { de = null, ate = null, hoje = today(), base = nul
   }
 }
 
+// VENDAS de um período: cada item vendido (comanda, parcela antiga ou SaaS) e a série para o gráfico.
+// O valor é o mesmo "faturado" da cascata. Passo da série: dia até 62 dias, semana até 190, depois mês.
+export function vendasDoPeriodo(w, { de = null, ate = null, hoje = today(), base = null } = {}) {
+  const fim = ate && ate < hoje ? ate : hoje
+  const l = base || livro(w, hoje)
+  const no = (d) => (!de || d >= de) && d <= fim
+  const vendas = l.vendas.filter((v) => no(v.data))
+  const descontos = l.descontos.filter((d) => no(d.data))
+  const valor = vendas.reduce((a, v) => a + v.bruto, 0) - descontos.reduce((a, d) => a + d.bruto, 0)
+  const inicio = de || [...vendas, ...descontos].reduce((m, v) => (v.data < m ? v.data : m), fim)
+  const dias = Math.round((Date.parse(fim + 'T12:00:00') - Date.parse(inicio + 'T12:00:00')) / 864e5) + 1
+  const passo = dias <= 62 ? 'dia' : dias <= 190 ? 'semana' : 'mês'
+  const serie = []
+  for (let d = inicio; d <= fim;) {
+    let proximo = addDays(d, passo === 'semana' ? 7 : 1)
+    if (passo === 'mês') {
+      const [y, m] = d.split('-').map(Number)
+      proximo = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
+    }
+    const ultimo = addDays(proximo, -1) < fim ? addDays(proximo, -1) : fim
+    const dentro = (x) => x.data >= d && x.data <= ultimo
+    serie.push({
+      de: d, ate: ultimo,
+      valor: vendas.filter(dentro).reduce((a, v) => a + v.bruto, 0) - descontos.filter(dentro).reduce((a, x) => a + x.bruto, 0),
+      quantidade: vendas.filter(dentro).length,
+    })
+    d = proximo
+  }
+  return {
+    valor,
+    quantidade: vendas.length,
+    ticket: vendas.length ? Math.round(valor / vendas.length) : 0,
+    passo,
+    serie,
+    vendas: [...vendas].sort((a, b) => b.data.localeCompare(a.data))
+      .map((v) => ({ id: v.id, data: v.data, origem: v.origem, projectId: v.projectId, descricao: v.descricao, tipo: v.tipo, valor: v.bruto, falta: v.aberto })),
+  }
+}
+
+// COBRANÇAS: quanto falta receber hoje, separado entre o que está no prazo (ou sem data) e o que venceu.
+export function cobrancas(w, hoje = today()) {
+  const r = { pendentes: 0, qtdPendentes: 0, atrasadas: 0, qtdAtrasadas: 0, projetos: 0 }
+  const soma_ = (atrasada, valor) => {
+    if (atrasada) { r.atrasadas += valor; r.qtdAtrasadas += 1 } else { r.pendentes += valor; r.qtdPendentes += 1 }
+  }
+  const base = livro(w, hoje)
+  for (const linha of w.carteira?.linhas || []) {
+    if (!(linha.fin.faltaReceber > 0)) continue
+    r.projetos += 1
+    const vencido = base.vendas.filter((v) => v.projectId === linha.projeto.id && v.tipo === 'mensalidade' && v.data < hoje).reduce((a, v) => a + v.aberto, 0)
+    const mensal = Math.min(vencido, linha.fin.faltaReceber)
+    const resto = linha.fin.faltaReceber - mensal
+    if (mensal > 0) soma_(true, mensal)
+    if (resto > 0) soma_(Boolean(linha.previsao && linha.previsao < hoje), resto)
+  }
+  for (const a of listaDeAssinaturas(w, hoje, base).filter((x) => x.origem === 'saas')) {
+    if (a.atrasado) soma_(true, a.atrasado)
+    if (a.emAberto > a.atrasado) soma_(false, a.emAberto - a.atrasado)
+  }
+  for (const x of w.receivables || []) {
+    if (/^(proj|saas)-rec-/.test(String(x.id)) || x.received_on) continue
+    soma_(x.due_on < hoje, Number(x.amount_cents) || 0)
+  }
+  return { ...r, total: r.pendentes + r.atrasadas }
+}
+
+// ASSINATURAS: tudo que o cliente paga todo mês (mensalidade de comanda e assinatura do SaaS), com o que
+// está em aberto. É uma leitura do mesmo livro: nada é lançado nem contado de novo.
+export function listaDeAssinaturas(w, hoje = today(), base = null) {
+  const l = base || livro(w, hoje)
+  const cliente = (id) => (w.clients || []).find((c) => c.id === id)?.name?.trim() || ''
+  const montar = (x, item, abertas) => {
+    const vencidas = abertas.filter((a) => a.data < hoje)
+    const emAberto = abertas.reduce((s, a) => s + a.falta, 0)
+    const atrasado = vencidas.reduce((s, a) => s + a.falta, 0)
+    const ativa = !item.ends_on || item.ends_on >= hoje
+    const estado = atrasado ? 'atrasada' : emAberto ? 'vence_hoje' : !ativa ? 'encerrada' : item.starts_on > hoje ? 'agendada' : 'em_dia'
+    return {
+      ...x, porMes: Number(item.amount_cents) || 0, desde: item.starts_on, ate: item.ends_on || null, ativa,
+      proxima: proximaCobranca(item, hoje), emAberto, atrasado, mesesAtrasados: vencidas.length,
+      atrasadaDesde: vencidas.reduce((m, a) => (!m || a.data < m ? a.data : m), null), estado,
+    }
+  }
+  const lista = []
+  for (const v of w.fin?.valores || []) {
+    if (v.kind !== 'mensalidade') continue
+    const p = (w.projects || []).find((x) => x.id === v.project_id)
+    if (!p) continue
+    const abertas = l.vendas.filter((x) => x.projectId === p.id && x.id === v.id && x.aberto > 0).map((x) => ({ data: x.data, falta: x.aberto }))
+    lista.push(montar({ chave: `projeto:${v.id}`, origem: 'projeto', id: v.id, projectId: p.id, projeto: p.name, clientId: p.client_id, cliente: cliente(p.client_id), nome: v.description || 'Mensalidade' }, v, abertas))
+  }
+  for (const a of w.saas?.assinaturas || []) {
+    const item = { ...a, kind: 'mensalidade' }
+    // o que entrou apontando para a assinatura cobre os meses do mais antigo para o mais novo
+    let pago = soma((w.saas?.recebimentos || []).filter((r) => r.assinatura_id === a.id && r.received_on <= hoje))
+    const abertas = []
+    for (const data of datasDeCobranca(item, hoje)) {
+      const usa = Math.min(pago, Number(a.amount_cents) || 0)
+      pago -= usa
+      if (usa < a.amount_cents) abertas.push({ data, falta: a.amount_cents - usa })
+    }
+    const produto = (w.saas?.produtos || []).find((p) => p.id === a.produto_id)?.name || 'produto'
+    lista.push(montar({ chave: `saas:${a.id}`, origem: 'saas', id: a.id, produtoId: a.produto_id, projectId: null, projeto: '', clientId: a.client_id || null, cliente: cliente(a.client_id) || a.customer || 'sem nome', nome: produto }, item, abertas))
+  }
+  const peso = { atrasada: 0, vence_hoje: 1, em_dia: 2, agendada: 3, encerrada: 4 }
+  return lista.sort((a, b) => peso[a.estado] - peso[b.estado] || String(a.proxima || '9').localeCompare(String(b.proxima || '9')))
+}
+
 // Visão por origem no formato simples (usada em metas e conferências): tudo até hoje.
 export function faturado(w, hoje = today()) {
   const base = livro(w, hoje)
@@ -436,7 +555,16 @@ export function faturado(w, hoje = today()) {
 }
 
 // Janelas da Visão geral (todas terminam hoje) e o período anterior do mesmo tamanho.
+export const OPCOES_PERIODO = [['este_mes', 'Este mês'], ['semana', 'Últimos 7 dias'], ['quinzena', 'Últimos 15 dias'], ['mes', 'Últimos 30 dias'], ['tri', 'Últimos 3 meses'], ['sem', 'Últimos 6 meses'], ['ano', 'Último ano'], ['tudo', 'Tudo']]
+
 export function periodoDaJanela(id, hoje = today()) {
+  if (id === 'este_mes') {
+    // do dia 1 até hoje, comparado com o mês passado até o mesmo dia
+    const de = hoje.slice(0, 8) + '01'
+    const fimAntes = addDays(de, -1)
+    const mesmoDia = fimAntes.slice(0, 8) + hoje.slice(8)
+    return { id, rotulo: 'Este mês', legenda: 'este mês', de, ate: hoje, anterior: { de: fimAntes.slice(0, 8) + '01', ate: mesmoDia < fimAntes ? mesmoDia : fimAntes } }
+  }
   const j = JANELAS_FATURAMENTO.find((x) => x.id === id)
   if (!j) return { id: 'tudo', rotulo: 'Tudo', legenda: 'desde o começo', de: null, ate: hoje, anterior: null }
   const de = addDays(hoje, -(j.dias - 1))
@@ -604,7 +732,9 @@ export function vencimentoDoSaldo({ valores = [], recebimentos = [], previsao = 
 export function situacaoDoProjeto(fin, dados = {}, hoje = today()) {
   if (!(fin.valorTotal > 0)) return { estado: 'sem_valor', falta: 0, dias: 0, ate: null }
   if (fin.faltaReceber <= 0) return { estado: 'pago', falta: 0, dias: 0, ate: null }
-  const ate = vencimentoDoSaldo({ ...dados, hoje })
+  const mensal = livroDoProjeto(dados, hoje).itens.find((i) => i.tipo === 'mensalidade' && i.aberto > 0 && i.data < hoje)
+  const previsto = vencimentoDoSaldo({ ...dados, hoje })
+  const ate = mensal && (!previsto || mensal.data < previsto) ? mensal.data : previsto
   if (!ate) return { estado: 'aberto', falta: fin.faltaReceber, dias: 0, ate: null }
   const dias = diasEntre(ate, hoje)
   return dias > 0 ? { estado: 'atrasado', falta: fin.faltaReceber, dias, ate } : { estado: 'em_dia', falta: fin.faltaReceber, dias: 0, ate }

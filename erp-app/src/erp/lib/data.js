@@ -36,7 +36,7 @@ function subscribe(tables, fn) {
 
 const ARCHIVABLE = new Set([
   'partners', 'search_terms', 'leads', 'playbooks', 'clients', 'proposals', 'contracts', 'projects',
-  'meetings', 'tasks', 'payables', 'receivables', 'ideas', 'goals', 'capture_batches',
+  'meetings', 'tasks', 'payables', 'receivables', 'ideas', 'goals', 'capture_batches', 'servicos_cliente',
 ])
 
 export function friendlyError(error) {

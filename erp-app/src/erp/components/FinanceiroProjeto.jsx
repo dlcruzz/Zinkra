@@ -273,13 +273,14 @@ export default function FinanceiroProjeto({ project, onChanged }) {
 const TABELA_LOG = {
   project_valores: 'Item', project_recebimentos: 'Recebimento', project_comissao: 'Comissão', project_cartao: 'Cartão',
   project_comissao_pagamentos: 'Pagamento de comissão', project_comissao_abatimentos: 'Abatimento', project_comandas: 'Comanda',
+  servicos_cliente: 'Serviço do cliente',
 }
 
 function descreverLog(l) {
   const antes = l.antes || {}
   const depois = l.depois || {}
   const ref = l.acao === 'apagado' ? antes : depois
-  const nome = ref.description || ref.reason || ref.title || ref.partner_name || ''
+  const nome = ref.description || ref.reason || ref.title || ref.partner_name || ref.nome || ''
   const quanto = l.acao === 'alterado' && antes.amount_cents != null && antes.amount_cents !== depois.amount_cents
     ? `${brl(antes.amount_cents)} → ${brl(depois.amount_cents)}`
     : ref.amount_cents != null ? brl(ref.amount_cents) : ''
@@ -339,14 +340,24 @@ function CamposDesconto({ valor, alvo, onAlvo, lista }) {
   )
 }
 
-function LancamentoModal({ tipo, editar, novoBase, project, fin, itens, temComandas, garantirComanda, repasseOk, acertoOk, parceiroNome, onClose }) {
+// Registrar recebimento de fora da tela do projeto (ex.: em Assinaturas), com as mesmas regras de repasse e data.
+export function ReceberNoProjeto({ project, itemId, valor, onClose }) {
+  const { data, loading, error, reload } = useFinanceiroProjeto(project.id, project.client_id)
+  if (error || data?.semTabelas) return <Modal title="Registrar recebimento" size="sm" onClose={onClose}><ErrorBox error={error || new Error('Financeiro dos projetos não criado no banco.')} onRetry={reload} /></Modal>
+  if (loading || !data) return <Modal title="Registrar recebimento" size="sm" onClose={onClose}><Loading rows={4} /></Modal>
+  return <LancamentoModal tipo="recebimento" project={project} fin={calcularProjeto(data)} itens={data.valores} repasseOk={data.repasseOk} acertoOk={data.acertoOk}
+    parceiroNome={data.parceiro?.partner_name} temComandas={data.comandas !== null} garantirComanda={() => comandaDoProjeto(project)}
+    itemInicial={itemId} valorInicial={valor} onClose={onClose} />
+}
+
+function LancamentoModal({ tipo, editar, novoBase, itemInicial, valorInicial, project, fin, itens, temComandas, garantirComanda, repasseOk, acertoOk, parceiroNome, onClose }) {
   const [f, setF] = useState({
-    valor: editar?.amount_cents || novoBase || 0,
+    valor: editar?.amount_cents || novoBase || valorInicial || 0,
     // lançamento novo começa sem data: você precisa ver e escolher
     data: (editar && (editar.kind === 'mensalidade' ? editar.starts_on : editar.on_date)) || '',
     fim: editar?.ends_on || '',
     forma: 'Pix', obs: '', motivo: '',
-    kind: editar?.kind || (novoBase ? 'base' : 'adicional'), desc: editar?.description || (novoBase ? 'Valor combinado' : ''), item: GERAL,
+    kind: editar?.kind || (novoBase ? 'base' : 'adicional'), desc: editar?.description || (novoBase ? 'Valor combinado' : ''), item: itemInicial || GERAL,
     repasse: null, acerto: false, alvo: '',
   })
   const [erro, setErro] = useState('')

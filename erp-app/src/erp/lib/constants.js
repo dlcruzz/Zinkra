@@ -34,6 +34,8 @@ export const IDEA_TYPES = { produto: 'Produto / serviço', conteudo: 'Conteúdo'
 export const IDEA_STATUS = { nova: 'Nova', avaliando: 'Avaliando', aprovada: 'Aprovada', virou: 'Virou projeto', descartada: 'Descartada' }
 
 export const METHODS = ['Pix', 'Boleto', 'Cartão', 'Transferência', 'Dinheiro']
+// usada nas mensagens de cobrança quando a chave não está em Configurações
+export const PIX_PADRAO = '64.312.169/0001-60'
 
 export const METRICS = {
   contatos: 'Contatos feitos', respostas: 'Respostas', reunioes: 'Reuniões agendadas', handoffs: 'Passados ao Diretor',

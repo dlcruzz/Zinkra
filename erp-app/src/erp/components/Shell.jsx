@@ -24,44 +24,49 @@ export function useMeta(crumb, title) {
 // 'banco' não é um módulo de permissão: os dados bancários são só do Diretor geral
 const podeVer = (auth, mod) => (mod === 'banco' ? auth.isDirector : auth.canSee(mod))
 
+// Menu em uma lista só. Item com `filhos` abre um grupo; `mod` é o módulo de permissão; `conta` é o contador.
 const NAV = [
-  ['Visão', [
-    ['dashboard', 'Dashboard', '/erp', 'dash', 'dashboard'],
-    ['hoje', 'Hoje', '/erp/hoje', 'hoje', null, 'hoje'],
-    ['inteligencia', 'Inteligência', '/erp/inteligencia', 'brain', null],
-    ['painel', 'Painel prospector', '/erp/painel', 'user', 'prospeccao'],
-  ]],
-  ['Comercial', [
-    ['leads', 'Leads', '/erp/leads', 'leads', 'crm', 'leads'],
-    ['pipelines', 'Pipelines', '/erp/pipelines', 'pipeline', 'crm'],
-    ['captacao', 'Captação', '/erp/captacao', 'search', 'prospeccao'],
-    ['prospeccao', 'Prospecção', '/erp/prospeccao', 'send', 'prospeccao', 'follow'],
-    ['metas', 'Metas', '/erp/metas', 'target', 'metas'],
-    ['propostas', 'Propostas', '/erp/propostas', 'doc', 'propostas', 'props'],
-  ]],
-  ['Operação', [
-    ['clientes', 'Clientes', '/erp/clientes', 'building', 'clientes'],
-    ['projetos', 'Projetos', '/erp/projetos', 'folder', 'projetos', 'projs'],
-    ['tarefas', 'Tarefas', '/erp/tarefas', 'check', 'tarefas'],
-    ['reunioes', 'Reuniões', '/erp/reunioes', 'cal', 'reunioes'],
-  ]],
-  ['Financeiro', [
-    ['pagar', 'Contas a pagar', '/erp/financeiro/pagar', 'down', 'financeiro', 'pay'],
-    ['receber', 'Contas a receber', '/erp/financeiro/receber', 'up', 'financeiro', 'recv'],
-    ['fluxo', 'Fluxo de caixa', '/erp/financeiro/fluxo', 'trend', 'financeiro'],
-    ['datas', 'Revisar datas', '/erp/financeiro/datas', 'cal', 'financeiro'],
-    ['saas', 'Financeiro SaaS', '/erp/financeiro/saas', 'spark', 'financeiro'],
-    ['caixinhas', 'Caixinhas', '/erp/financeiro/caixinhas', 'money', 'financeiro'],
-    ['compras', 'Compras', '/erp/financeiro/compras', 'bulb', 'financeiro'],
-    ['conciliacao', 'Conciliação', '/erp/financeiro/conciliacao', 'shield', 'banco'],
-  ]],
-  ['Empresa', [
-    ['ideias', 'Ideias', '/erp/ideias', 'bulb', 'ideias'],
-    ['playbooks', 'Playbooks', '/erp/playbooks', 'book', 'playbooks'],
-    ['parceiros', 'Parceiros', '/erp/parceiros', 'users', 'parceiros'],
-    ['relatorios', 'Relatórios', '/erp/relatorios', 'chart', 'relatorios'],
-  ]],
+  { id: 'dashboard', nome: 'Painel', to: '/erp', icone: 'dash', mod: 'dashboard' },
+  { id: 'hoje', nome: 'Execução', to: '/erp/hoje', icone: 'pulse', conta: 'hoje' },
+  { id: 'reunioes', nome: 'Agenda', to: '/erp/reunioes', icone: 'cal', mod: 'reunioes' },
+  { id: 'painel', nome: 'Equipe', to: '/erp/painel', icone: 'users', mod: 'prospeccao' },
+  { id: 'g-leads', nome: 'Leads', icone: 'leads', filhos: [
+    { id: 'leads', nome: 'Todos os leads', to: '/erp/leads', mod: 'crm', conta: 'leads' },
+    { id: 'pipelines', nome: 'Funil', to: '/erp/pipelines', icone: 'pipeline', mod: 'crm' },
+    { id: 'captacao', nome: 'Captação', to: '/erp/captacao', icone: 'search', mod: 'prospeccao' },
+    { id: 'prospeccao', nome: 'Prospecção', to: '/erp/prospeccao', icone: 'send', mod: 'prospeccao', conta: 'follow' },
+  ] },
+  { id: 'g-vendas', nome: 'Vendas', icone: 'cifrao', filhos: [
+    { id: 'vendas', nome: 'Vendas feitas', to: '/erp/vendas', mod: 'financeiro' },
+    { id: 'propostas', nome: 'Propostas', to: '/erp/propostas', mod: 'propostas', conta: 'props' },
+  ] },
+  { id: 'clientes', nome: 'Clientes', to: '/erp/clientes', icone: 'building', mod: 'clientes' },
+  { id: 'assinaturas', nome: 'Assinaturas', to: '/erp/assinaturas', tambem: '/erp/financeiro/saas', icone: 'repeat', mod: 'financeiro' },
+  { id: 'tarefas', nome: 'Tarefas', to: '/erp/tarefas', icone: 'check', mod: 'tarefas' },
+  { id: 'g-materiais', nome: 'Materiais', icone: 'book', filhos: [
+    { id: 'playbooks', nome: 'Mensagens', to: '/erp/playbooks', mod: 'playbooks' },
+    { id: 'ideias', nome: 'Ideias', to: '/erp/ideias', mod: 'ideias' },
+  ] },
+  { id: 'metas', nome: 'Metas', to: '/erp/metas', icone: 'target', mod: 'metas' },
+  { id: 'g-relatorios', nome: 'Relatórios', icone: 'chart', filhos: [
+    { id: 'relatorios', nome: 'Exportações', to: '/erp/relatorios', mod: 'relatorios' },
+    { id: 'inteligencia', nome: 'Sugestões', to: '/erp/inteligencia' },
+  ] },
+  { id: 'projetos', nome: 'Projetos', to: '/erp/projetos', icone: 'folder', mod: 'projetos', conta: 'projs' },
+  { id: 'parceiros', nome: 'Parceiros', to: '/erp/parceiros', icone: 'user', mod: 'parceiros' },
+  { id: 'g-financeiro', nome: 'Financeiro', icone: 'money', filhos: [
+    { id: 'receber', nome: 'A receber', to: '/erp/financeiro/receber', mod: 'financeiro', conta: 'recv' },
+    { id: 'pagar', nome: 'A pagar', to: '/erp/financeiro/pagar', mod: 'financeiro', conta: 'pay' },
+    { id: 'fluxo', nome: 'Fluxo de caixa', to: '/erp/financeiro/fluxo', mod: 'financeiro' },
+    { id: 'caixinhas', nome: 'Caixinhas', to: '/erp/financeiro/caixinhas', mod: 'financeiro' },
+    { id: 'compras', nome: 'Compras', to: '/erp/financeiro/compras', mod: 'financeiro' },
+    { id: 'conciliacao', nome: 'Conciliação', to: '/erp/financeiro/conciliacao', mod: 'banco' },
+    { id: 'datas', nome: 'Revisar datas', to: '/erp/financeiro/datas', mod: 'financeiro' },
+  ] },
 ]
+// todas as telas do menu, sem os grupos (busca rápida e barra do celular)
+const TELAS = NAV.flatMap((n) => (n.filhos ? n.filhos.map((f) => ({ ...f, icone: f.icone || n.icone })) : [n]))
+  .map((t) => [t.id, t.nome, t.to, t.icone, t.mod || null, t.conta])
 
 async function loadCounts(uid) {
   const t = today()
@@ -80,7 +85,20 @@ async function loadCounts(uid) {
 function Sidebar({ counts, open, onClose }) {
   const auth = useAuth()
   const loc = useLocation()
+  const nav = useNavigate()
   const hot = { hoje: counts.hoje > 0, follow: counts.follow > 0, recv: counts.recv > 0, pay: counts.pay > 0 }
+  const ativo = (to) => (to === '/erp' ? loc.pathname === '/erp' || loc.pathname === '/erp/' : loc.pathname === to || loc.pathname.startsWith(to + '/'))
+  // o grupo da tela atual abre sozinho; os outros abrem quando você toca
+  const [abertos, setAbertos] = useState({})
+  const visivel = (item) => !item.mod || podeVer(auth, item.mod)
+  const contador = (n, chave) => (n ? <span className={`cnt ${hot[chave] ? 'hot' : ''}`}>{n}</span> : null)
+  const link = (item, filho = false) => (
+    <NavLink key={item.id} to={item.to} end={item.to === '/erp'} className={`nav-item ${filho ? 'filho' : ''} ${ativo(item.to) || (item.tambem && ativo(item.tambem)) ? 'on' : ''}`}>
+      {filho ? null : <Icon name={item.icone} />}
+      <span>{item.nome}</span>
+      {contador(item.conta ? counts[item.conta] : 0, item.conta)}
+    </NavLink>
+  )
   return (
     <>
     {open ? <div className="side-scrim" onClick={onClose} aria-hidden="true" /> : null}
@@ -92,27 +110,32 @@ function Sidebar({ counts, open, onClose }) {
         </Link>
         <button type="button" className="btn ic s g only-m" aria-label="Fechar menu" onClick={onClose}><Icon name="x" /></button>
       </div>
-      {NAV.map(([group, items]) => {
-        const visible = items.filter(([, , , , mod]) => !mod || podeVer(auth, mod))
-        if (!visible.length) return null
-        return (
-          <div className="nav-group" key={group}>
-            <div className="nav-label">{group}</div>
-            {visible.map(([id, label, to, icon, , countKey]) => {
-              const active = to === '/erp' ? loc.pathname === '/erp' || loc.pathname === '/erp/' : loc.pathname.startsWith(to)
-              const n = countKey ? counts[countKey] : 0
-              return (
-                <NavLink key={id} to={to} end={to === '/erp'} className={`nav-item ${active ? 'on' : ''}`}>
-                  <Icon name={icon} />
-                  <span>{label}</span>
-                  {n ? <span className={`cnt ${hot[countKey] ? 'hot' : ''}`}>{n}</span> : null}
-                </NavLink>
-              )
-            })}
-          </div>
-        )
-      })}
-      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid #1A1E1C', paddingTop: 12 }}>
+      <div className="nav-group">
+        {NAV.map((item) => {
+          if (!item.filhos) return visivel(item) ? link(item) : null
+          const filhos = item.filhos.filter(visivel)
+          if (!filhos.length) return null
+          const dentro = filhos.some((f) => ativo(f.to))
+          const aberto = abertos[item.id] ?? dentro
+          const total = filhos.reduce((a, f) => a + (f.conta && hot[f.conta] ? counts[f.conta] : 0), 0)
+          return (
+            <div key={item.id} className="nav-sub">
+              <button type="button" className={`nav-item grupo ${dentro && !aberto ? 'on' : ''}`} aria-expanded={aberto}
+                onClick={() => {
+                  setAbertos((a) => ({ ...a, [item.id]: !aberto }))
+                  if (!aberto && !dentro) nav(filhos[0].to)
+                }}>
+                <Icon name={item.icone} />
+                <span>{item.nome}</span>
+                {!aberto && total ? <span className="cnt hot">{total}</span> : null}
+                <Icon name="chevron" size={13} className="seta" />
+              </button>
+              {aberto ? filhos.map((f) => link(f, true)) : null}
+            </div>
+          )
+        })}
+      </div>
+      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
         {auth.canSee('config') ? (
           <NavLink to="/erp/config" className={`nav-item ${loc.pathname.startsWith('/erp/config') ? 'on' : ''}`}>
             <Icon name="sliders" /><span>Configurações</span>
@@ -143,8 +166,8 @@ const BOTTOM = ['hoje', 'leads', 'prospeccao', 'tarefas']
 function BottomNav({ counts, onMenu, menuOpen }) {
   const auth = useAuth()
   const loc = useLocation()
-  const all = NAV.flatMap(([, items]) => items)
-  const items = BOTTOM.map((id) => all.find((x) => x[0] === id)).filter((x) => x && (!x[4] || auth.canSee(x[4])))
+  const items = BOTTOM.map((id) => TELAS.find((x) => x[0] === id)).filter((x) => x && (!x[4] || auth.canSee(x[4])))
+  const curto = { hoje: 'Execução', leads: 'Leads', prospeccao: 'Prospecção', tarefas: 'Tarefas' }
   return (
     <nav className="bottom-nav" aria-label="Navegação rápida" style={{ gridTemplateColumns: `repeat(${items.length + 1}, minmax(0, 1fr))` }}>
       {items.map(([id, label, to, icon, , countKey]) => {
@@ -153,7 +176,7 @@ function BottomNav({ counts, onMenu, menuOpen }) {
         return (
           <NavLink key={id} to={to} className={`bn-item ${on ? 'on' : ''}`}>
             <span className="bn-ic"><Icon name={icon} size={19} />{n ? <span className="bn-cnt">{n > 99 ? '99+' : n}</span> : null}</span>
-            <span>{label}</span>
+            <span>{curto[id] || label}</span>
           </NavLink>
         )
       })}
@@ -238,7 +261,7 @@ function CommandPalette({ onClose, onNew }) {
   const nav = useNavigate()
   const auth = useAuth()
 
-  const pages = useMemo(() => NAV.flatMap(([, items]) => items)
+  const pages = useMemo(() => TELAS
     .filter(([, , , , m]) => !m || podeVer(auth, m))
     .map(([id, label, to, icon]) => ({ kind: 'Ir para', label, icon, run: () => nav(to) }))
     .concat(auth.canSee('config') ? [{ kind: 'Ir para', label: 'Configurações', icon: 'sliders', run: () => nav('/erp/config') }] : []), [auth, nav])

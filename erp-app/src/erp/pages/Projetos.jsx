@@ -73,7 +73,7 @@ export default function Projetos() {
   return (
     <div className="page">
       <PageHead title="Projetos" sub={`${active.length} ativos · ${late.length} atrasado(s) · ${week.length} entrega(s) nos próximos 7 dias`}>
-        <Seg value={view} onChange={setView} options={[['kanban', 'Kanban'], ['list', 'Lista'], ['timeline', 'Linha do tempo'], ...(auth.canSee('financeiro') ? [['fin', 'Financeiro']] : [])]} />
+        <Seg value={view} onChange={setView} options={[['kanban', 'Quadro'], ['list', 'Lista'], ['timeline', 'Linha do tempo'], ...(auth.canSee('financeiro') ? [['fin', 'Financeiro']] : [])]} />
         <Select value={front} onChange={(v) => setFront(v || '')} placeholder="Todas as frentes" options={FRONTS} style={{ width: 170 }} />
         <label className="check"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Mostrar entregues</label>
         {auth.canEdit('projetos') ? <button type="button" className="btn p" onClick={() => setCreating(true)}>Novo projeto</button> : null}

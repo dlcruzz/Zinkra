@@ -1,5 +1,5 @@
-import React from 'react'
-import { brl0 } from '../lib/format'
+import React, { useEffect, useRef, useState } from 'react'
+import { brl, brl0, brlShort, dm, dmy, monthLabel } from '../lib/format'
 import { CountUp } from './ui'
 
 // Barras agrupadas por período: series = [{name, color, values:[], dashedFrom?}]
@@ -31,6 +31,92 @@ export function GroupedBars({ labels, series, height = 200, format = brl0, goal,
       <div className="lbl" style={{ display: 'grid', gridTemplateColumns: `repeat(${labels.length}, minmax(0, 1fr))`, gap: 14, textAlign: 'center' }}>
         {labels.map((l, i) => <span key={l} style={i === highlight ? { color: 'var(--tx)' } : undefined}>{l}</span>)}
       </div>
+    </div>
+  )
+}
+
+// curva que passa pelos pontos sem subir nem descer além deles (não inventa valor entre dois dias)
+function curva(p) {
+  if (p.length < 2) return p.length ? `M${p[0][0]},${p[0][1]}` : ''
+  const inc = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0]))
+  const t = p.map((_, i) => (i === 0 ? inc[0] : i === p.length - 1 ? inc[i - 1] : inc[i - 1] * inc[i] <= 0 ? 0 : (2 * inc[i - 1] * inc[i]) / (inc[i - 1] + inc[i])))
+  return p.slice(1).reduce((d, q, i) => {
+    const a = p[i], h = (q[0] - a[0]) / 3
+    return `${d}C${a[0] + h},${a[1] + t[i] * h} ${q[0] - h},${q[1] - t[i + 1] * h} ${q[0]},${q[1]}`
+  }, `M${p[0][0]},${p[0][1]}`)
+}
+// degraus "redondos" para o eixo (1, 2, 2,5 ou 5 vezes uma potência de dez)
+function degrau(max) {
+  const bruto = max / 4, base = 10 ** Math.floor(Math.log10(bruto))
+  return [1, 2, 2.5, 5, 10].map((m) => m * base).find((x) => x >= bruto)
+}
+
+// Vendas ao longo do tempo: uma série só. serie = [{de, ate, valor, quantidade}]
+export function AreaVendas({ serie, passo, escolhido, onEscolher, altura = 240 }) {
+  const caixa = useRef(null)
+  const [largura, setLargura] = useState(0)
+  const [foco, setFoco] = useState(null)
+  useEffect(() => {
+    const el = caixa.current
+    if (!el) return undefined
+    const medir = () => setLargura(el.clientWidth)
+    medir()
+    const o = new ResizeObserver(medir)
+    o.observe(el)
+    return () => o.disconnect()
+  }, [])
+  const maior = Math.max(...serie.map((s) => s.valor), 0)
+  const passoY = degrau(maior || 400000)
+  const topo = Math.max(passoY, Math.ceil(maior / passoY) * passoY)
+  const m = { e: 62, d: 10, c: 10, b: 24 }
+  const w = Math.max(0, largura - m.e - m.d), h = altura - m.c - m.b
+  const x = (i) => m.e + (serie.length > 1 ? (i * w) / (serie.length - 1) : w / 2)
+  const y = (v) => m.c + h - (Math.max(0, v) / topo) * h
+  const pontos = serie.map((s, i) => [x(i), y(s.valor)])
+  const linha = curva(pontos)
+  const cada = Math.max(1, Math.ceil(serie.length / Math.max(1, Math.floor(w / 56))))
+  const rotulo = (s) => (passo === 'mês' ? monthLabel(s.de.slice(0, 7)) : dm(s.de))
+  const quando = (s) => (passo === 'dia' ? dmy(s.de) : passo === 'mês' ? monthLabel(s.de.slice(0, 7)) : `${dm(s.de)} a ${dm(s.ate)}`)
+  const perto = (ev) => {
+    const px = ev.clientX - ev.currentTarget.getBoundingClientRect().left
+    return Math.max(0, Math.min(serie.length - 1, Math.round(serie.length > 1 ? ((px - m.e) / w) * (serie.length - 1) : 0)))
+  }
+  const teclas = (ev) => {
+    const atual = foco ?? serie.length - 1
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); setFoco(Math.max(0, Math.min(serie.length - 1, atual + (ev.key === 'ArrowLeft' ? -1 : 1)))) }
+    if (ev.key === 'Enter') onEscolher?.(atual)
+  }
+  const ativo = foco !== null && serie[foco] ? foco : null
+  return (
+    <div className="graf" ref={caixa}>
+      {largura ? (
+        <svg width={largura} height={altura} role="img" tabIndex={0} aria-label={`Vendas por ${passo}. Maior valor: ${brl0(maior)}. Use as setas para percorrer.`}
+          onPointerMove={(ev) => setFoco(perto(ev))} onPointerLeave={() => setFoco(null)} onClick={(ev) => onEscolher?.(perto(ev))} onKeyDown={teclas} onBlur={() => setFoco(null)}>
+          {Array.from({ length: Math.round(topo / passoY) + 1 }, (_, k) => k * passoY).map((v) => (
+            <g key={v}>
+              <line className="graf-grade" x1={m.e} x2={largura - m.d} y1={y(v)} y2={y(v)} />
+              <text className="graf-eixo" x={m.e - 8} y={y(v) + 4} textAnchor="end">{v ? brlShort(v) : 'R$ 0'}</text>
+            </g>
+          ))}
+          {serie.map((s, i) => (i % cada === 0 ? <text key={s.de} className="graf-eixo" x={x(i)} y={altura - 6} textAnchor="middle">{rotulo(s)}</text> : null))}
+          {pontos.length > 1 ? <path className="graf-area" d={`${linha}L${x(serie.length - 1)},${y(0)}L${x(0)},${y(0)}Z`} /> : null}
+          <path className="graf-linha" d={linha} />
+          {pontos.length === 1 ? <circle className="graf-ponto" cx={pontos[0][0]} cy={pontos[0][1]} r={5} /> : null}
+          {escolhido !== null && escolhido !== undefined && pontos[escolhido] ? <circle className="graf-ponto" cx={pontos[escolhido][0]} cy={pontos[escolhido][1]} r={5} /> : null}
+          {ativo !== null ? (
+            <g>
+              <line className="graf-mira" x1={x(ativo)} x2={x(ativo)} y1={m.c} y2={m.c + h} />
+              <circle className="graf-ponto" cx={pontos[ativo][0]} cy={pontos[ativo][1]} r={5} />
+            </g>
+          ) : null}
+        </svg>
+      ) : <div style={{ height: altura }} />}
+      {ativo !== null ? (
+        <div className="graf-dica" style={{ left: Math.max(4, Math.min(largura - 164, x(ativo) - 80)) }}>
+          <b className="num">{brl(serie[ativo].valor)}</b>
+          <span>{quando(serie[ativo])} · {serie[ativo].quantidade} venda(s)</span>
+        </div>
+      ) : null}
     </div>
   )
 }

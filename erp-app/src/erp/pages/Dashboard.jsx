@@ -4,39 +4,64 @@ import { useMeta } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useWorld, cashSummary, monthlyFlow, proposalTotal } from '../lib/world'
 import { buildInsights, prospectFunnel } from '../lib/insights'
-import { brl0, today, addDays, startOfMonth, endOfMonth, startOfWeek, MONTHS, dm, daysSince, monthLabel, inRange, hoursLabel, localDay } from '../lib/format'
-import { PageHead, Kpi, Card, Seg, Loading, ErrorBox, Badge } from '../components/ui'
+import { brl, brl0, today, dm, daysSince, monthLabel, inRange, hoursLabel, localDay, MONTHS } from '../lib/format'
+import { periodoDaJanela, resultado, cobrancas } from '../lib/financeiro'
+import { datasSuspeitas } from '../lib/revisao'
+import { servicosQuePedemAcao } from '../lib/servicos'
+import { PageHead, Card, Loading, ErrorBox, Badge } from '../components/ui'
 import { GroupedBars, Funnel, StackBar } from '../components/charts'
 import { InsightList } from '../components/Insights'
+import BlocoVendas, { SeletorPeriodo, Indicador } from '../components/Vendas'
 import Cascata from '../components/Cascata'
 import AvisoFora from '../components/AvisoFora'
 import CaixinhasResumo from '../components/CaixinhasResumo'
 import { PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS, FRONT_COLORS } from '../lib/constants'
+import { Icon } from '../lib/icons'
 
 const OPEN = new Set(['briefing', 'design', 'desenvolvimento', 'revisao', 'ajustes'])
 
-function rangeFor(p) {
-  const t = today()
-  if (p === 'week') return [startOfWeek(t), addDays(startOfWeek(t), 6), [addDays(startOfWeek(t), -7), addDays(startOfWeek(t), -1)]]
-  if (p === 'quarter') {
-    const m = Number(t.slice(5, 7)), q0 = Math.floor((m - 1) / 3) * 3 + 1
-    const a = `${t.slice(0, 4)}-${String(q0).padStart(2, '0')}-01`
-    return [a, endOfMonth(`${t.slice(0, 4)}-${String(q0 + 2).padStart(2, '0')}-01`), null]
-  }
-  const prev = addDays(startOfMonth(t), -1)
-  return [startOfMonth(t), endOfMonth(t), [startOfMonth(prev), prev]]
+// Uma linha com o que pede ação; os detalhes abrem só se você quiser.
+function Pendencias({ w, atrasadas, tarefas, podeEditar, financeiro }) {
+  const [aberto, setAberto] = useState(false)
+  const fora = financeiro ? (w.comissoesSoltas?.length || 0) + (w.semCliente?.length || 0) + (w.semProjeto?.length || 0) : 0
+  const datas = financeiro ? datasSuspeitas({ fin: w.fin, saas: w.saas }).length : 0
+  const servicos = financeiro ? servicosQuePedemAcao(w.servicos).length : 0
+  const itens = [
+    atrasadas ? ['Cobranças atrasadas', atrasadas, '/erp/financeiro/receber'] : null,
+    fora ? ['Valores fora dos totais', fora, null] : null,
+    servicos ? ['Serviços vencendo', servicos, '/erp/assinaturas?aba=servicos'] : null,
+    datas ? ['Datas para conferir', datas, '/erp/financeiro/datas'] : null,
+    tarefas ? ['Tarefas vencidas', tarefas, '/erp/tarefas'] : null,
+  ].filter(Boolean)
+  if (!itens.length) return null
+  return (
+    <>
+      <section className="pend" aria-label="Pendências">
+        <span className="pend-titulo"><Icon name="bell" size={14} />Pendências ({itens.length})</span>
+        <ul>
+          {itens.map(([nome, n, to]) => (
+            <li key={nome}>{to ? <Link to={to}>{nome} <b className="num">{n}</b></Link> : <button type="button" onClick={() => setAberto((a) => !a)} aria-expanded={aberto}>{nome} <b className="num">{n}</b></button>}</li>
+          ))}
+        </ul>
+        <Link className="btn s p" to={itens[0][2] || '/erp'} onClick={(e) => { if (!itens[0][2]) { e.preventDefault(); setAberto((a) => !a) } }}>{aberto ? 'Fechar' : 'Resolver agora'}</Link>
+      </section>
+      {aberto ? <AvisoFora w={w} podeEditar={podeEditar} /> : null}
+    </>
+  )
 }
 
 export default function Dashboard() {
-  useMeta('Visão', 'Dashboard')
+  useMeta('Visão', 'Painel')
   const auth = useAuth()
-  const [period, setPeriod] = useState('month')
+  const [janela, setJanela] = useState('mes')
   const { data: w, loading, error, reload } = useWorld()
 
   const calc = useMemo(() => {
     if (!w) return null
     const t = today()
-    const [from, to] = rangeFor(period)
+    const periodo = periodoDaJanela(janela, t)
+    const from = periodo.de || '2000-01-01'
+    const to = periodo.ate
     const cs = cashSummary(w, t)
     const goal = w.settings.goals?.monthly_revenue_cents || 0
     const flow = monthlyFlow(w, 6, 0, t)
@@ -68,7 +93,7 @@ export default function Dashboard() {
     const ctx = { uid: auth.uid, isDirector: auth.isDirector, canSee: auth.canSee, memberName: auth.memberName }
     const insights = buildInsights(w, ctx)
     return { t, from, to, cs, goal, flow, funnel, projects, people, created, doneP, openProps, propsTotal, byFront, totalMin, recurringClients, insights }
-  }, [w, period, auth])
+  }, [w, janela, auth])
 
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>
   if (loading || !calc) return <Loading page rows={6} />
@@ -84,41 +109,44 @@ export default function Dashboard() {
     return worst
   })()
 
+  const financeiro = auth.canSee('financeiro')
+  const cob = cobrancas(w, c.t)
+  const doPeriodo = periodoDaJanela(janela, c.t)
+  const r = resultado(w, { de: doPeriodo.de, ate: doPeriodo.ate })
+  const tarefasVencidas = w.tasks.filter((x) => x.status !== 'done' && x.due_on && x.due_on < c.t).length
+
   return (
     <div className="page">
-      <PageHead title="Visão geral da Zinkra" sub={`${MONTHS[now.getMonth()]} de ${now.getFullYear()} · atualizado agora`} />
+      <PageHead title="Painel da Zinkra" sub={`${MONTHS[now.getMonth()]} de ${now.getFullYear()} · vendas, dinheiro e pendências`}>
+        <SeletorPeriodo value={janela} onChange={setJanela} />
+      </PageHead>
 
-      {auth.canSee('financeiro') ? <Cascata w={w} /> : null}
-      {auth.canSee('financeiro') ? <AvisoFora w={w} podeEditar={auth.canEdit('financeiro')} /> : null}
-      {auth.canSee('financeiro') ? <CaixinhasResumo w={w} /> : null}
+      <Pendencias w={w} atrasadas={financeiro ? cob.qtdAtrasadas : 0} tarefas={tarefasVencidas} financeiro={financeiro} podeEditar={auth.canEdit('financeiro')} />
 
-      <section aria-label="Dinheiro" className="grid-kpi">
-        <Kpi label="Recorrente mensal" value={brl0(c.cs.mrr)} hint={`${c.recurringClients} cliente(s) com plano mensal`} />
-        <Kpi label="A receber em 30 dias" value={brl0(c.cs.recv30)}
-          hint={c.cs.overdueR.length ? `${c.cs.overdueR.length} vencida(s) · ${brl0(c.cs.overdueR.reduce((a, r) => a + r.amount_cents, 0))}` : 'Nada vencido'}
-          hintClass={c.cs.overdueR.length ? 'dn' : 'lbl'} />
-        <Kpi label="A pagar em 30 dias" value={brl0(c.cs.pay30)}
-          hint={c.cs.payWeek.length ? `${c.cs.payWeek.length} vence(m) esta semana` : 'Nada nesta semana'} hintClass={c.cs.payWeek.length ? 'warn lbl' : 'lbl'} />
-        <Kpi label="Saldo projetado 30 dias" value={brl0(c.cs.projected)} accent={c.cs.projected >= 0} danger={c.cs.projected < 0}
-          hint="caixa + receber − pagar" />
-        {c.cs.projRecv || c.cs.projComm ? <>
-          <Kpi label="A receber dos projetos" value={brl0(c.cs.projRecv)} hint={`${w.carteira.linhas.filter((l) => l.fin.faltaReceber > 0).length} projeto(s) com saldo`} />
-          <Kpi label="Comissões a pagar" value={brl0(c.cs.projComm)} hint="parceiros dos projetos, já descontados abatimentos" />
-        </> : null}
-      </section>
-
-      <div className="cas-topo">
-        <span className="lbl">Período da prospecção, das tarefas e das horas</span>
-        <Seg value={period} onChange={setPeriod} options={[['week', 'Semana'], ['month', 'Mês'], ['quarter', 'Trimestre']]} />
-      </div>
+      {financeiro ? (
+        <>
+          <BlocoVendas w={w} janela={janela} />
+          <div className="ind-grade">
+            <Indicador icone="users" nome="Comissões do período" valor={brl(r.comissao)} apoio={`paga ${brl(r.comissaoPaga)}`} to="/erp/parceiros" />
+            <Indicador icone="clock" nome="Cobranças pendentes" valor={brl(cob.pendentes)} apoio={`${cob.qtdPendentes} a receber no prazo ou sem data`} to="/erp/financeiro/receber" />
+            <Indicador icone="bell" nome="Cobranças atrasadas" valor={brl(cob.atrasadas)} alerta={cob.atrasadas > 0} apoio={`${cob.qtdAtrasadas} vencida(s)`} to="/erp/financeiro/receber" />
+            <Indicador icone="repeat" nome="Recorrente por mês" valor={brl(c.cs.mrr)} apoio="assinaturas e mensalidades" to="/erp/assinaturas" />
+            <Indicador icone="down" nome="A receber" valor={brl(cob.total)} apoio={`${cob.projetos} projeto(s) com saldo`} to="/erp/financeiro/receber" />
+            <Indicador icone="user" nome="Comissões a pagar" valor={brl(c.cs.projComm)} apoio="parceiros dos projetos" to="/erp/parceiros" />
+            <Indicador icone="up" nome="A pagar em 30 dias" valor={brl(c.cs.pay30)} apoio={c.cs.payWeek.length ? `${c.cs.payWeek.length} vence(m) esta semana` : 'nada nesta semana'} to="/erp/financeiro/pagar" />
+          </div>
+          <Cascata w={w} janela={janela} />
+          <CaixinhasResumo w={w} />
+        </>
+      ) : null}
 
       <section className="grid-2">
-        <Card pad title={<h2>Entradas e saídas · 6 meses</h2>} action={<div className="legend"><span><i style={{ background: 'var(--green)' }} />Entradas</span><span><i style={{ background: '#4A524E' }} />Saídas</span></div>}>
+        <Card pad title={<h2>Entradas e saídas · 6 meses</h2>} action={<div className="legend"><span><i style={{ background: 'var(--green)' }} />Entradas</span><span><i style={{ background: '#5C6161' }} />Saídas</span></div>}>
           <GroupedBars labels={c.flow.map((m) => monthLabel(m.key))} highlight={c.flow.length - 1} goal={c.goal}
-            series={[{ name: 'Entradas', color: 'var(--green)', values: c.flow.map((m) => m.inDone) }, { name: 'Saídas', color: '#4A524E', values: c.flow.map((m) => m.outDone) }]} />
+            series={[{ name: 'Entradas', color: 'var(--green)', values: c.flow.map((m) => m.inDone) }, { name: 'Saídas', color: '#5C6161', values: c.flow.map((m) => m.outDone) }]} />
           {c.goal ? <span className="lbl" style={{ display: 'block', marginTop: 8 }}>Tracejado = meta mensal de {brl0(c.goal)}</span> : null}
         </Card>
-        <Card pad title={<h2>Funil de prospecção · {period === 'week' ? 'semana' : period === 'month' ? 'mês' : 'trimestre'}</h2>} action={<Link to="/erp/relatorios" style={{ fontSize: 12 }}>Ver relatório</Link>}>
+        <Card pad title={<h2>Funil de prospecção · {periodoDaJanela(janela).legenda}</h2>} action={<Link to="/erp/relatorios" style={{ fontSize: 12 }}>Ver relatório</Link>}>
           <Funnel steps={c.funnel} />
           <span className="lbl" style={{ display: 'block', marginTop: 12 }}>
             % = conversão da etapa anterior.{maxFunnelDrop ? ` Maior queda: ${maxFunnelDrop.a.toLowerCase()} → ${maxFunnelDrop.b.toLowerCase()}.` : ''}

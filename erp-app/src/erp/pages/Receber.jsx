@@ -6,8 +6,9 @@ import { useData, fetchRows, insert, update, archive, notify, useSettings } from
 import { markReceived } from '../lib/automations'
 import { brl, brl0, dm, today, addDays, startOfMonth, endOfMonth, daysFromToday, waLink, fillTemplate, erroDaData } from '../lib/format'
 import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, MoneyInput, DataReal, AsyncButton, Empty, Stat, useConfirm } from '../components/ui'
-import { FRONTS, METHODS } from '../lib/constants'
-import { calcularCarteira, semDuplicidade, separarSemProjeto, TIPOS_VALOR, validarValor } from '../lib/financeiro'
+import { FRONTS, METHODS, PIX_PADRAO } from '../lib/constants'
+import { useWorld } from '../lib/world'
+import { calcularCarteira, listaDeAssinaturas, semDuplicidade, separarSemProjeto, TIPOS_VALOR, validarValor } from '../lib/financeiro'
 import { carregarFinanceiro } from '../components/FinanceiroLista'
 import { TABELAS_FIN, comandaDoProjeto } from '../components/FinanceiroProjeto'
 import { toCsv, download } from '../lib/csv'
@@ -44,6 +45,7 @@ export default function Receber() {
     fin: await carregarFinanceiro().catch(() => null),
   }), ['receivables', 'clients', 'projects', ...TABELAS_FIN])
 
+  const mundo = useWorld()
   const t = today()
   const { rows: todos, escondidas, semProjeto } = useMemo(() => (data ? visiveis(data) : { rows: [], escondidas: 0, semProjeto: [] }), [data])
   const list = useMemo(() => {
@@ -66,6 +68,7 @@ export default function Receber() {
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>
   if (loading || !data) return <Loading page rows={8} />
   const client = (id) => data.clients.find((c) => c.id === id)
+  const produtosAtrasados = mundo.data ? listaDeAssinaturas(mundo.data, t).filter((a) => a.origem === 'saas' && a.atrasado > 0) : []
   const open = todos.filter((x) => !x.received_on)
   const sum = (l) => l.reduce((a, x) => a + x.amount_cents, 0)
   const overdue = open.filter((x) => x.due_on < t)
@@ -78,7 +81,7 @@ export default function Receber() {
     .sort((a, b) => ((a.previsao || '9') < (b.previsao || '9') ? -1 : 1))
   const totalSaldos = saldos.reduce((a, l) => a + l.fin.faltaReceber, 0)
   const c = r ? client(r.client_id) : null
-  const pix = settings.company?.pix || '64.312.169/0001-60'
+  const pix = settings.company?.pix || PIX_PADRAO
   const pb = r ? data.playbooks.find((p) => p.code === (r.due_on < t ? 'C2' : 'C1')) : null
   const desc = r ? (r.part_label && /^\d+\/\d+$/.test(r.part_label) ? `parcela ${r.part_label} do ${r.description}` : `${r.description}${r.part_label ? ` (${r.part_label})` : ''}`) : ''
   const msg = r ? fillTemplate(pb?.body || 'Olá, [NOME]! Passando para lembrar da cobrança de [DESCRICAO], no valor de [VALOR], com vencimento em [DATA].\nChave Pix (CNPJ): [PIX] · Zinkra\nObrigado!', {
@@ -101,6 +104,10 @@ export default function Receber() {
         <button type="button" className="btn" onClick={exportCsv}><Icon name="download" size={14} />CSV</button>
         {auth.canEdit('financeiro') ? <button type="button" className="btn p" onClick={() => setAdding(true)}>Lançar em um projeto</button> : null}
       </PageHead>
+
+      {produtosAtrasados.length ? (
+        <div className="note y">Fora desta tela: {produtosAtrasados.length} assinatura(s) de produto da Zinkra atrasada(s), {brl(produtosAtrasados.reduce((a, x) => a + x.atrasado, 0))}. <Link to="/erp/assinaturas">Ver em Assinaturas</Link></div>
+      ) : null}
 
       <div className="card stats">
         <Stat label="Vencido" value={brl0(sum(overdue))} valueClass={overdue.length ? 'bad' : ''} sub={`${overdue.length} cobrança(s)`} />

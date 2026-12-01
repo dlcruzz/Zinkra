@@ -31,9 +31,11 @@ const Receber = lazy(() => import('./pages/Receber'))
 const Fluxo = lazy(() => import('./pages/Fluxo'))
 const Conciliacao = lazy(() => import('./pages/Conciliacao'))
 const FinanceiroSaas = lazy(() => import('./pages/FinanceiroSaas'))
+const Assinaturas = lazy(() => import('./pages/Assinaturas'))
 const Caixinhas = lazy(() => import('./pages/Caixinhas'))
 const Compras = lazy(() => import('./pages/Compras'))
 const RevisarDatas = lazy(() => import('./pages/RevisarDatas'))
+const Vendas = lazy(() => import('./pages/Vendas'))
 const Ideias = lazy(() => import('./pages/Ideias'))
 const Playbooks = lazy(() => import('./pages/Playbooks'))
 const Parceiros = lazy(() => import('./pages/Parceiros'))
@@ -65,9 +67,11 @@ export const PAGE_LOADERS = [
   () => import('./pages/Fluxo'),
   () => import('./pages/Conciliacao'),
   () => import('./pages/FinanceiroSaas'),
+  () => import('./pages/Assinaturas'),
   () => import('./pages/Caixinhas'),
   () => import('./pages/Compras'),
   () => import('./pages/RevisarDatas'),
+  () => import('./pages/Vendas'),
   () => import('./pages/Ideias'),
   () => import('./pages/Playbooks'),
   () => import('./pages/Parceiros'),
@@ -248,6 +252,8 @@ function Gate() {
         <Route path="metas" element={<Guard module="metas"><Metas /></Guard>} />
         <Route path="propostas" element={<Guard module="propostas"><Propostas /></Guard>} />
         <Route path="propostas/:id" element={<Guard module="propostas"><PropostaEditor /></Guard>} />
+        <Route path="vendas" element={<Guard module="financeiro"><Vendas /></Guard>} />
+        <Route path="assinaturas" element={<Guard module="financeiro"><Assinaturas /></Guard>} />
         <Route path="clientes" element={<Guard module="clientes"><Clientes /></Guard>} />
         <Route path="projetos" element={<Guard module="projetos"><Projetos /></Guard>} />
         <Route path="projetos/:id" element={<Guard module="projetos"><ProjetoDetalhe /></Guard>} />

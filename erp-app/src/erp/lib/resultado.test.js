@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('./data', () => ({ useData: () => ({}), fetchRows: async () => [], onChange: () => {} }))
 vi.mock('./automations', () => ({ getPipelines: async () => ({}) }))
 
-import { resultado, resultadoDaJanela, livro, calcularProjeto, separarFinanceiro, separarComissoesSoltas, comissoesPorParceiro, calcularCarteira, FORMA_ACERTO } from './financeiro'
+import { resultado, resultadoDaJanela, livro, calcularProjeto, separarFinanceiro, separarComissoesSoltas, comissoesPorParceiro, calcularCarteira, vendasDoPeriodo, cobrancas, periodoDaJanela, FORMA_ACERTO } from './financeiro'
 import { montarMundo, cashSummary, metricValue } from './world'
 
 // Números reais de novembro/2026 (valores de teste: nada disso vai para o banco). Dinheiro em centavos.
@@ -218,5 +218,51 @@ describe('recorrente por mês', () => {
       { valores: [item('m', 'mensalidade', 45000, '2026-09-05', { starts_on: '2026-09-05' })] },
       { produtos: [{ id: 's', name: 'Corte' }], assinaturas: [{ id: 'a', produto_id: 's', amount_cents: 4000, starts_on: '2026-10-24' }] })
     expect(cashSummary(w, HOJE).mrr).toBe(49000)
+  })
+})
+
+describe('painel: vendas do período', () => {
+  const w = mundo(base({ projects: [proj('a', 'cA', 'A'), proj('b', 'cD', 'B')] }), {
+    valores: [item('a', 'base', 100000, '2026-11-04'), item('a', 'adicional', 20000, '2026-11-04'), item('b', 'base', 50000, '2026-11-20'), item('b', 'desconto', 5000, '2026-11-21'), item('a', 'melhoria', 7000, '2026-10-10')],
+  })
+  const p = periodoDaJanela('este_mes', HOJE)
+  const v = vendasDoPeriodo(w, { de: p.de, ate: p.ate, hoje: HOJE })
+  it('este mês vai do dia 1 até hoje e compara com o mês passado', () => {
+    expect([p.de, p.ate, p.anterior.de, p.anterior.ate]).toEqual(['2026-11-01', '2026-11-30', '2026-10-01', '2026-10-30'])
+    expect(periodoDaJanela('este_mes', '2026-03-31').anterior).toEqual({ de: '2026-02-01', ate: '2026-02-28' })
+  })
+  it('o valor é o mesmo faturado da cascata', () => {
+    expect(v.valor).toBe(165000)
+    expect(v.valor).toBe(resultado(w, { de: p.de, ate: p.ate, hoje: HOJE }).faturado)
+    expect(v.quantidade).toBe(3)
+  })
+  it('um ponto por dia, somando o mesmo total', () => {
+    expect(v.passo).toBe('dia')
+    expect(v.serie).toHaveLength(30)
+    expect(v.serie.reduce((a, s) => a + s.valor, 0)).toBe(165000)
+    expect(v.serie.find((s) => s.de === '2026-11-04')).toMatchObject({ valor: 120000, quantidade: 2 })
+  })
+  it('períodos longos juntam por semana ou por mês sem perder valor', () => {
+    for (const de of ['2026-07-01', '2025-12-01']) {
+      const longo = vendasDoPeriodo(w, { de, ate: HOJE, hoje: HOJE })
+      expect(longo.serie.reduce((a, s) => a + s.valor, 0)).toBe(172000)
+      expect(longo.serie.at(-1).ate).toBe(HOJE)
+    }
+    expect(vendasDoPeriodo(w, { de: '2025-12-01', ate: HOJE, hoje: HOJE }).passo).toBe('mês')
+  })
+  it('sem nada vendido, a série continua de pé', () => {
+    const vazioW = mundo(base(), {})
+    expect(vendasDoPeriodo(vazioW, { hoje: HOJE })).toMatchObject({ valor: 0, quantidade: 0, ticket: 0 })
+  })
+})
+
+describe('painel: cobranças', () => {
+  const w = mundo(base({ projects: [proj('a', 'cA', 'A'), proj('b', 'cD', 'B')] }), {
+    valores: [item('a', 'base', 100000, '2026-11-01'), item('b', 'base', 50000, '2026-11-01')],
+    recebimentos: [rec('a', 40000, '2026-11-02')],
+    comandas: [{ project_id: 'a', status: 'aberta', receber_previsto_em: '2026-11-10' }],
+  })
+  it('separa o vencido do que está no prazo ou sem data', () => {
+    expect(cobrancas(w, HOJE)).toMatchObject({ atrasadas: 60000, qtdAtrasadas: 1, pendentes: 50000, qtdPendentes: 1, total: 110000, projetos: 2 })
   })
 })

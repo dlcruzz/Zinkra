@@ -86,9 +86,11 @@ function Linhas({ passo, r }) {
 }
 
 // Primeira coisa da Visão geral: Faturado → Recebido → Comissão → Lucro, com a diferença explicada em frases.
-export default function Cascata({ w }) {
+// `janela` vinda de fora: a página tem um seletor de período só, que vale para tudo.
+export default function Cascata({ w, janela: deFora }) {
   const hoje = today()
-  const [janela, setJanela] = useState('mes')
+  const [propria, setJanela] = useState('mes')
+  const janela = deFora || propria
   const [aberto, setAberto] = useState(null)
   const [ajuda, setAjuda] = useState(null)
   const { periodo, atual, anterior } = useMemo(() => resultadoDaJanela(w, janela, hoje), [w, janela, hoje])
@@ -104,11 +106,13 @@ export default function Cascata({ w }) {
     <section className="cas" aria-label="Resultado da Zinkra">
       <div className="cas-topo">
         <h2>Resultado · {periodo.legenda}</h2>
-        <div className="cas-janelas" role="group" aria-label="Período">
-          {opcoes.map(([id, rotulo]) => (
-            <button key={id} type="button" aria-pressed={janela === id} onClick={() => setJanela(id)}>{rotulo}</button>
-          ))}
-        </div>
+        {deFora ? null : (
+          <div className="cas-janelas" role="group" aria-label="Período">
+            {opcoes.map(([id, rotulo]) => (
+              <button key={id} type="button" aria-pressed={janela === id} onClick={() => setJanela(id)}>{rotulo}</button>
+            ))}
+          </div>
+        )}
       </div>
 
       <ol className="cas-passos">
@@ -129,7 +133,7 @@ export default function Cascata({ w }) {
       <dl className="cas-extra">
         <div><dt>Lucro previsto {duvida('previsto', 'lucro previsto')}</dt><dd className="num">{brl(atual.lucroPrevisto)}</dd></div>
         <div><dt>Margem {duvida('margem', 'margem')}</dt><dd className="num">{atual.margem === null ? '—' : `${atual.margem.toLocaleString('pt-BR')}%`}</dd></div>
-        {janela === 'mes' && meta ? <div><dt>Meta do mês</dt><dd className="num">{Math.round((atual.faturado / meta) * 100)}% de {brl(meta)}</dd></div> : null}
+        {(janela === 'mes' || janela === 'este_mes') && meta ? <div><dt>Meta do mês</dt><dd className="num">{Math.round((atual.faturado / meta) * 100)}% de {brl(meta)}</dd></div> : null}
       </dl>
 
       {frases.length ? (

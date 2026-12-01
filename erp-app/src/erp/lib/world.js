@@ -12,7 +12,7 @@ const TABLES = ['leads', 'activities', 'tasks', 'projects', 'receivables', 'paya
   'insight_dismissals', 'settings', 'playbooks', 'partners', 'milestones',
   'project_valores', 'project_recebimentos', 'project_comissao', 'project_comissao_pagamentos', 'project_comissao_abatimentos', 'project_cartao',
   'saas_produtos', 'saas_assinaturas', 'saas_recebimentos', 'project_comandas',
-  'caixinhas_config', 'caixinha_repasses', 'caixinha_movimentos', 'compras', 'compras_reservas']
+  'caixinhas_config', 'caixinha_repasses', 'caixinha_movimentos', 'compras', 'compras_reservas', 'servicos_cliente']
 
 const safe = (p) => p.catch(() => [])
 
@@ -31,7 +31,7 @@ async function loadWorldFresh() {
   const [P, leads, activities, tasks, projects, receivables, payables, proposals, items, contracts, clients, goals,
     meetings, timeEntries, commissions, ideas, dismissals, settingsRows, playbooks, partners, milestones,
     finValores, finRecebimentos, finParceiros, finPagamentos, finAbatimentos, finCartoes, saasProdutos, saasAssinaturas, saasRecebimentos, finComandas,
-    cxConfigs, cxRepasses, cxMovimentos, compras, comprasReservas] = await Promise.all([
+    cxConfigs, cxRepasses, cxMovimentos, compras, comprasReservas, servicos] = await Promise.all([
     getPipelines(),
     safe(fetchRows('leads', { limit: 5000 })),
     safe(fetchRows('activities', { where: (q) => q.gte('happened_at', since), order: 'happened_at', limit: 10000 })),
@@ -68,11 +68,12 @@ async function loadWorldFresh() {
     safe(fetchRows('caixinha_movimentos', { order: 'feito_em' })),
     safe(fetchRows('compras', { order: 'created_at' })),
     safe(fetchRows('compras_reservas', { order: null })),
+    safe(fetchRows('servicos_cliente', { order: 'vence_em', ascending: true })),
   ])
   const settings = Object.fromEntries(settingsRows.map((r) => [r.key, r.value]))
   const base = {
     P, leads, activities, tasks, projects, receivables, payables, proposals, items, contracts, clients, goals, meetings,
-    timeEntries, commissions, terms: [], ideas, dismissals, settings, playbooks, partners, milestones,
+    timeEntries, commissions, terms: [], ideas, dismissals, settings, playbooks, partners, milestones, servicos,
   }
   return montarMundo(base, {
     fin: { valores: finValores, recebimentos: finRecebimentos, parceiros: finParceiros, pagamentos: finPagamentos, abatimentos: finAbatimentos, comandas: finComandas, cartoes: finCartoes },

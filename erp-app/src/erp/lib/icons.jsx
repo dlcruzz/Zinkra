@@ -47,6 +47,10 @@ const P = {
   money: 'M3 6h18v12H3zM12 15a3 3 0 100-6 3 3 0 000 6zM6 9v.01M18 15v.01',
   zap: 'M13 2L4 14h7l-1 8 9-12h-7z',
   menu: 'M4 7h16M4 12h16M4 17h16',
+  pulse: 'M3 12h4l3-8 4 16 3-8h4',
+  repeat: 'M4 11V9a3 3 0 013-3h13M17 3l3 3-3 3M20 13v2a3 3 0 01-3 3H4M7 21l-3-3 3-3',
+  cifrao: 'M12 3v18M16.5 7.5C16 6 14.3 5.5 12 5.5c-2.6 0-4.2 1.2-4.2 3.1 0 4.4 8.7 2.3 8.7 6.7 0 2-1.8 3.2-4.5 3.2-2.4 0-4.2-.7-4.7-2.4',
+  chevron: 'M9 6l6 6-6 6',
 }
 
 export function Icon({ name, size = 16, stroke = 1.7, className, style }) {

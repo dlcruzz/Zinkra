@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMeta } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, insert, update, remove, notify } from '../lib/data'
@@ -26,7 +27,7 @@ async function carregar() {
 
 // Produtos próprios da Zinkra (SaaS): assinaturas mensais e o que entra delas.
 export default function FinanceiroSaas() {
-  useMeta('Financeiro', 'Financeiro SaaS')
+  useMeta('Assinaturas', 'Produtos do SaaS')
   const auth = useAuth()
   const confirm = useConfirm()
   const [modal, setModal] = useState(null)
@@ -38,7 +39,7 @@ export default function FinanceiroSaas() {
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>
   if (loading || !data) return <Loading page rows={5} />
   if (data.semTabelas) {
-    return <div className="page"><PageHead title="Financeiro SaaS" /><div className="note y">O financeiro SaaS ainda não foi criado no banco. Rode o arquivo <span className="num">supabase/erp-saas.sql</span> no SQL Editor do Supabase e atualize a página.</div></div>
+    return <div className="page"><PageHead title="Produtos do SaaS" /><div className="note y">O financeiro SaaS ainda não foi criado no banco. Rode o arquivo <span className="num">supabase/erp-saas.sql</span> no SQL Editor do Supabase e atualize a página.</div></div>
   }
 
   const nomeProduto = (id) => data.produtos.find((p) => p.id === id)?.name || 'produto removido'
@@ -50,7 +51,8 @@ export default function FinanceiroSaas() {
 
   return (
     <div className="page">
-      <PageHead title="Financeiro SaaS" sub="Produtos próprios da Zinkra: assinaturas mensais e o que entra delas">
+      <PageHead title="Produtos do SaaS" sub="Produtos próprios da Zinkra: assinaturas mensais e o que entra delas">
+        <Link className="btn" to="/erp/assinaturas">Todas as assinaturas</Link>
         {canEdit ? <>
           <button type="button" className="btn" onClick={() => setModal({ tipo: 'produto' })}><Icon name="plus" size={14} />Novo produto</button>
           <button type="button" className="btn" disabled={semProduto} onClick={() => setModal({ tipo: 'assinatura' })}><Icon name="plus" size={14} />Nova assinatura</button>
@@ -61,7 +63,7 @@ export default function FinanceiroSaas() {
       <section className="grid-kpi" aria-label="Resumo do SaaS">
         <Kpi label="Receita mensal recorrente" value={brl(r.mrr)} hint={`${r.assinantes} assinatura(s) vigente(s)`} accent={r.mrr > 0} />
         <Kpi label="Recebido no mês" value={brl(r.recebidoMes)} />
-        <Kpi label="Recebido no total" value={brl(r.recebidoTotal)} hint="entra no faturamento da Visão geral" />
+        <Kpi label="Recebido no total" value={brl(r.recebidoTotal)} hint="entra no faturamento do Painel" />
         <Kpi label="Mensalidades em aberto" value={brl(r.emAberto)} hint={r.emAberto ? 'vencidas e sem recebimento ligado' : 'nada em aberto'} hintClass={r.emAberto ? 'warn lbl' : 'lbl'} />
       </section>
 
@@ -169,9 +171,9 @@ function ProdutoModal({ editar, onClose }) {
   )
 }
 
-function AssinaturaModal({ editar, produtos, onClose }) {
+export function AssinaturaModal({ editar, produtos, clientes = null, onClose }) {
   const [f, setF] = useState({
-    produto: editar?.produto_id || produtos[0]?.id, customer: editar?.customer || '', valor: editar?.amount_cents || 0,
+    produto: editar?.produto_id || produtos[0]?.id, customer: editar?.customer || '', cliente: editar?.client_id || '', valor: editar?.amount_cents || 0,
     inicio: editar?.starts_on || today(), fim: editar?.ends_on || '',
   })
   const [erro, setErro] = useState('')
@@ -179,7 +181,7 @@ function AssinaturaModal({ editar, produtos, onClose }) {
     const e = validarValor(f.valor) || (!f.inicio ? 'Informe quando a cobrança começa.' : '') || (f.fim && f.fim < f.inicio ? 'O fim não pode ser antes do início.' : '')
     setErro(e)
     if (e) return
-    const row = { produto_id: f.produto, customer: f.customer.trim() || null, amount_cents: f.valor, starts_on: f.inicio, ends_on: f.fim || null }
+    const row = { produto_id: f.produto, customer: f.customer.trim() || null, amount_cents: f.valor, starts_on: f.inicio, ends_on: f.fim || null, ...(clientes ? { client_id: f.cliente || null } : {}) }
     if (editar) await update('saas_assinaturas', editar.id, row)
     else await insert('saas_assinaturas', row)
     notify('Assinatura salva.', 'ok')
@@ -189,6 +191,7 @@ function AssinaturaModal({ editar, produtos, onClose }) {
     <Modal title={editar ? 'Alterar assinatura' : 'Nova assinatura'} size="sm" onClose={onClose} footer={<Rodape onClose={onClose} salvar={salvar} />}>
       <div className="stack">
         <Field label="Produto"><Select value={f.produto} onChange={(v) => setF({ ...f, produto: v })} options={produtos.map((p) => [p.id, p.name])} /></Field>
+        {clientes ? <Field label="Cliente cadastrado"><Select value={f.cliente} onChange={(v) => setF({ ...f, cliente: v || '', customer: clientes.find((c) => c.id === v)?.name?.trim() || f.customer })} placeholder="Sem ligação" options={clientes.map((c) => [c.id, c.name])} /></Field> : null}
         <Field label="Assinante"><input className="in" placeholder="Nome de quem paga" value={f.customer} onChange={(e) => setF({ ...f, customer: e.target.value })} /></Field>
         <Field label="Valor por mês"><MoneyInput value={f.valor} onChange={(v) => setF({ ...f, valor: v })} autoFocus /></Field>
         <Field label="Começa a cobrar em"><input type="date" className="in" value={f.inicio} onChange={(e) => setF({ ...f, inicio: e.target.value })} /></Field>
@@ -199,9 +202,9 @@ function AssinaturaModal({ editar, produtos, onClose }) {
   )
 }
 
-function RecebimentoModal({ assinatura, produtos, assinaturas, onClose }) {
+export function RecebimentoModal({ assinatura, valorInicial, produtos, assinaturas, onClose }) {
   const [f, setF] = useState({
-    produto: assinatura?.produto_id || produtos[0]?.id, assinatura: assinatura?.id || '', valor: assinatura?.amount_cents || 0,
+    produto: assinatura?.produto_id || produtos[0]?.id, assinatura: assinatura?.id || '', valor: valorInicial || assinatura?.amount_cents || 0,
     data: '', obs: '',
   })
   const [erro, setErro] = useState('')
