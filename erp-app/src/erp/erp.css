@@ -735,26 +735,74 @@ body:has(.erp) { background: #0A0C0B; }
 .erp .fin-hist-t { font-size: 13px; overflow-wrap: anywhere; }
 @media (max-width: 860px) { .erp .fin-vinculo { grid-template-columns: 1fr; } }
 
-/* ---- Faturamento grande da Visão geral ---- */
-.erp .fat-hero { position: relative; overflow: hidden; border: 1px solid var(--green-ln, var(--line)); border-radius: 18px; padding: clamp(20px, 4vw, 36px); background: radial-gradient(120% 160% at 0% 0%, var(--green-bg, transparent), transparent 62%), var(--s2); display: flex; flex-direction: column; gap: clamp(18px, 3vw, 28px); animation: erp-lead-in .5s var(--ease) backwards; }
-.erp .fat-top { display: flex; flex-direction: column; gap: 6px; }
-.erp .fat-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--green-tx, var(--mut)); }
-.erp .fat-total { font-size: clamp(44px, 9vw, 92px); line-height: 1.02; font-weight: 700; letter-spacing: -.02em; color: var(--green-tx, var(--tx)); overflow-wrap: anywhere; }
-.erp .fat-sub { font-size: 14px; color: var(--mut); }
-.erp .fat-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
-.erp .fat-tile { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: var(--s3); border: 1px solid var(--line); animation: erp-lead-in .45s var(--ease) backwards; animation-delay: calc(var(--i) * 60ms + 150ms); transition: transform .2s var(--ease), border-color .2s; }
-.erp .fat-tile:hover { transform: translateY(-2px); border-color: var(--green-ln, var(--line-3)); }
-.erp .fat-rot { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--mut); }
-.erp .fat-val { font-size: clamp(18px, 2.2vw, 24px); font-weight: 650; overflow-wrap: anywhere; }
-.erp .fat-leg { font-size: 12px; color: var(--mut); }
-.erp .fat-var { font-size: 12px; margin-top: 2px; }
-.erp .fat-var.up { color: var(--green-tx); }
-.erp .fat-var.dn { color: var(--red); }
-@media (max-width: 1100px) { .erp .fat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .erp .fat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (prefers-reduced-motion: reduce) { .erp .fat-hero, .erp .fat-tile { animation: none; transition: none; } }
+/* ---- Resultado na Visão geral: Faturado → Recebido → Comissão → Lucro ---- */
+.erp .cas, .erp .fora { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.erp .cas-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.erp .cas-topo h3 { font-size: 13px; margin: 0; }
+.erp .cas-janelas { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.erp .cas-janelas button { background: none; border: 0; border-right: 1px solid var(--line); color: var(--mut); font: inherit; font-size: 13px; padding: 6px 11px; cursor: pointer; }
+.erp .cas-janelas button:last-child { border-right: 0; }
+.erp .cas-janelas button[aria-pressed="true"] { background: var(--s2); color: var(--tx); box-shadow: inset 0 -2px 0 var(--green); }
+.erp .cas { container-type: inline-size; }
+.erp .cas-passos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.erp .cas-passo { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 16px 12px 22px; border-left: 1px solid var(--line); min-width: 0; }
+.erp .cas-passo:first-child { border-left: 0; padding-left: 0; }
+.erp .cas-passo + .cas-passo::before { content: "→"; position: absolute; left: -7px; top: 36px; width: 13px; text-align: center; background: var(--s1); color: var(--mut); font-size: 13px; }
+.erp .cas-nome { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); }
+.erp .cas-valor { background: none; border: 0; padding: 0; margin: 0; text-align: left; color: var(--tx); font-size: clamp(16px, 2.5cqw, 30px); font-weight: 650; line-height: 1.15; cursor: pointer; white-space: nowrap; width: fit-content; max-width: 100%; border-bottom: 1px dashed transparent; transition: border-color 140ms ease; }
+.erp .cas-valor:hover, .erp .cas-passo.on .cas-valor { border-bottom-color: var(--mut); }
+.erp .cas-passo.lucro .cas-valor { color: var(--green-tx); }
+.erp .cas-antes { font-size: 12px; color: var(--mut); }
+.erp .cas-antes b.ok { color: var(--green-tx); font-weight: 600; }
+.erp .cas-antes b.bad { color: var(--red); font-weight: 600; }
+.erp .cas-ajuda { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-3); border-radius: 4px; background: none; color: var(--mut); font-size: 11px; line-height: 1; cursor: pointer; }
+.erp .cas-ajuda[aria-expanded="true"] { color: var(--tx); border-color: var(--green); }
+.erp .cas-explica { margin: 0; font-size: 13px; line-height: 1.55; color: var(--tx); border: 1px solid var(--line); border-radius: 6px; background: var(--s3); padding: 10px 12px; }
+.erp .cas-extra { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+.erp .cas-extra div { display: flex; flex-direction: column; gap: 2px; }
+.erp .cas-extra dt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+.erp .cas-extra dd { margin: 0; font-size: 16px; font-weight: 600; }
+.erp .cas-frases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 14px; }
+.erp .cas-frases li { padding: 7px 0; border-top: 1px solid var(--line); }
+.erp .cas-detalhe { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
 
-.erp .fat-sub b { color: var(--tx); font-weight: 600; }
-.erp .fat-sub b.ok { color: var(--green-tx); }
-.erp .fat-origem { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
-.erp .fat-origem summary { cursor: pointer; font-size: 13px; color: var(--green-tx); width: fit-content; }
+/* ---- Avisos do que ficou fora das contas ---- */
+.erp .fora { border-color: var(--yel-ln, var(--line-3)); }
+.erp .fora-lista { list-style: none; margin: 0; padding: 0; }
+.erp .fora-lista li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.erp .fora-lista li > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.erp .fora-datas { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+
+/* ---- Data real nos formulários e tela Revisar datas ---- */
+.erp .data-real { display: flex; gap: 8px; }
+.erp .data-real .in { flex: 1; min-width: 0; }
+.erp .data-real .btn { flex: none; white-space: nowrap; }
+.erp .data-real .btn[aria-pressed="true"] { border-color: var(--green); }
+.erp .rev tr.on td { background: var(--s2); }
+.erp .rev td { height: auto; padding-top: 10px; padding-bottom: 10px; white-space: normal; vertical-align: top; }
+.erp .rev-desc, .erp .rev-motivo { display: block; font-size: 12px; max-width: 340px; }
+.erp .rev-motivo { color: var(--yel, var(--mut)); margin-top: 2px; }
+.erp .rev input[type="date"] { width: 152px; }
+.erp .rev input[type="checkbox"] { width: 18px; height: 18px; }
+
+/* quando os quatro não cabem lado a lado, viram dois por linha */
+@container (max-width: 760px) {
+  .erp .cas-passos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .erp .cas-passo { padding: 12px; }
+  .erp .cas-passo:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .erp .cas-passo:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .erp .cas-passo + .cas-passo::before { content: none; }
+  .erp .cas-valor { font-size: clamp(16px, 5.4cqw, 28px); }
+}
+@media (max-width: 760px) {
+  .erp .cas-janelas button { padding: 9px 12px; }
+  .erp .data-real .btn { min-height: 40px; }
+  /* tabela vira lista: cada linha é um bloco com o nome de cada campo */
+  .erp .tbl.empilha, .erp .tbl.empilha tbody, .erp .tbl.empilha tr, .erp .tbl.empilha td { display: block; width: 100%; }
+  .erp .tbl.empilha thead { display: none; }
+  .erp .tbl.empilha tr { border-top: 1px solid var(--line); padding: 8px 0; }
+  .erp .tbl.empilha td { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; height: auto; border: 0; padding: 4px 0; text-align: left; white-space: normal; }
+  .erp .tbl.empilha td::before { content: attr(data-l); color: var(--mut); font-size: 12px; }
+  .erp .tbl.empilha td[colspan] { display: block; }
+  .erp .tbl.empilha td[colspan]::before { content: none; }
+}

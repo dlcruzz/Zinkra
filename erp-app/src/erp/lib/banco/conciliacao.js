@@ -43,7 +43,7 @@ const LIMITE_NOME = 0.99
  * @param ctx.regras  linhas de bank_rules
  * @param ctx.projetos  [{ id, name, clientName, fin, comissao: { partner_name } | null }]
  * @param ctx.contasAbertas  contas a pagar em aberto [{ id, supplier, description, amount_cents }]
- * @returns { tipo, alvo, projectId, motivo, origem } ou null
+ * Devolve { tipo, alvo, projectId, motivo, origem } ou null.
  */
 export function sugerir(tx, ctx) {
   const { regras = [], projetos = [], contasAbertas = [] } = ctx

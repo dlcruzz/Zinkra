@@ -12,8 +12,8 @@ import { defaultLeadStage, getPipelines } from '../lib/automations'
 import { today, dm, igHandle, normalizePhone, pct } from '../lib/format'
 import { yes } from '../lib/csv'
 import {
-  UFS, UF_NAME, knownHoods, regionOf, fetchCities, fold, locKey, termQuery, batchCode, buildPrompt, buildInstagramPrompt, hoodsPrompt,
-  readResultFile, parseResult, matchTerm, NO_RESULT, COLS, analisarImportacao,
+  UFS, UF_NAME, knownHoods, regionOf, fetchCities, fold, termQuery, batchCode, buildPrompt, buildInstagramPrompt, hoodsPrompt,
+  readResultFile, parseResult, NO_RESULT, COLS, analisarImportacao,
 } from '../lib/captacao'
 import { fetchCityInfo, fetchBairros, tierOf, locaisDosNos, filhosDe, subName, splitHood, SATURADO } from '../lib/geo'
 import { PageHead, Loading, ErrorBox, Bar, Badge, Select, AsyncButton, Field, Empty, Tabs, Modal, Stat, Seg } from '../components/ui'

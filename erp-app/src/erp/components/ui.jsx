@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Icon } from '../lib/icons'
 import { onToast } from '../lib/data'
-import { centsToInput, toCents, initials } from '../lib/format'
+import { centsToInput, toCents, initials, today, dm } from '../lib/format'
 
 export function PageHead({ title, sub, children }) {
   return (
@@ -140,15 +140,32 @@ export function Select({ value, onChange, options, placeholder, className = 'sel
   )
 }
 
-export function MoneyInput({ value, onChange, placeholder = '0,00', ...rest }) {
-  const [txt, setTxt] = useState(centsToInput(value))
+// mostrarZero: quando "0" é uma resposta (ex.: repasse), ele aparece escrito em vez de sumir.
+// onChange recebe os centavos e também o texto digitado (vazio = ainda não respondeu).
+export function MoneyInput({ value, onChange, placeholder = '0,00', mostrarZero = false, ...rest }) {
+  const formatar = (v) => (mostrarZero && v === 0 ? '0,00' : centsToInput(v))
+  const [txt, setTxt] = useState(formatar(value))
   const focused = useRef(false)
-  useEffect(() => { if (!focused.current) setTxt(centsToInput(value)) }, [value])
+  useEffect(() => { if (!focused.current) setTxt(formatar(value)) }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <input className="in num" inputMode="decimal" placeholder={placeholder} value={txt} {...rest}
       onFocus={() => { focused.current = true }}
-      onChange={(e) => { setTxt(e.target.value); onChange(toCents(e.target.value)) }}
-      onBlur={() => { focused.current = false; setTxt(centsToInput(toCents(txt))) }} />
+      onChange={(e) => { setTxt(e.target.value); onChange(toCents(e.target.value), e.target.value) }}
+      onBlur={() => { focused.current = false; setTxt(txt.trim() ? formatar(toCents(txt)) : '') }} />
+  )
+}
+
+// Data real: começa vazia de propósito. "Hoje" é um toque, mas nada é gravado sem você ver a data.
+export function DataReal({ label = 'Data', value, onChange, futuro = false }) {
+  const hoje = today()
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="data-real">
+        <input type="date" className="in" aria-label={label} value={value || ''} max={futuro ? undefined : hoje} onChange={(e) => onChange(e.target.value)} />
+        <button type="button" className="btn s" aria-pressed={value === hoje} onClick={() => onChange(hoje)}>Hoje, {dm(hoje)}</button>
+      </div>
+    </div>
   )
 }
 

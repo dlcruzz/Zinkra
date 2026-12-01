@@ -31,6 +31,11 @@ export const pctLabel = (n, d, digits = 0) =>
 const pad = (n) => String(n).padStart(2, '0')
 export const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 export const today = () => isoDate(new Date())
+// data real é obrigatória; dinheiro que entrou ou saiu não pode estar no futuro
+export const erroDaData = (data, { futuro = false } = {}) => {
+  if (!data) return 'Informe a data.'
+  return !futuro && data > today() ? 'A data não pode ser no futuro: lance quando o dinheiro cair ou sair.' : ''
+}
 export const parseDate = (iso) => {
   if (!iso) return null
   if (iso instanceof Date) return iso

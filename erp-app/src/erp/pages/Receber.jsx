@@ -4,8 +4,8 @@ import { useMeta } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, insert, update, archive, notify, useSettings } from '../lib/data'
 import { markReceived } from '../lib/automations'
-import { brl, brl0, dm, today, addDays, startOfMonth, endOfMonth, daysFromToday, waLink, fillTemplate } from '../lib/format'
-import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, MoneyInput, AsyncButton, Empty, Stat, useConfirm } from '../components/ui'
+import { brl, brl0, dm, today, addDays, startOfMonth, endOfMonth, daysFromToday, waLink, fillTemplate, erroDaData } from '../lib/format'
+import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, MoneyInput, DataReal, AsyncButton, Empty, Stat, useConfirm } from '../components/ui'
 import { FRONTS, METHODS } from '../lib/constants'
 import { calcularCarteira, semDuplicidade, separarSemProjeto, TIPOS_VALOR, validarValor } from '../lib/financeiro'
 import { carregarFinanceiro } from '../components/FinanceiroLista'
@@ -33,7 +33,7 @@ export default function Receber() {
   const [mover, setMover] = useState(null)
   const confirm = useConfirm()
   const [method, setMethod] = useState('Pix')
-  const [date, setDate] = useState(today())
+  const [date, setDate] = useState('')
   const [copied, setCopied] = useState(false)
 
   const { data, loading, error, reload } = useData(async () => ({
@@ -198,10 +198,14 @@ export default function Receber() {
                   <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
                     <span style={{ fontSize: 13, fontWeight: 500 }}>Registrar recebimento</span>
                     <div className="row" style={{ flexWrap: 'nowrap' }}>
-                      <Field label="Data" style={{ flex: 1 }}><input type="date" className="in" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+                      <DataReal label="Dia em que caiu" value={date} onChange={setDate} />
                       <Field label="Forma" style={{ flex: 1 }}><Select value={method} onChange={setMethod} options={METHODS} /></Field>
                     </div>
-                    <AsyncButton className="btn p" onClick={() => markReceived(r, { date, method }).then(() => notify('Recebido. Se havia comissão de parceiro, ela foi liberada no Contas a pagar.', 'ok'))}>Marcar como recebido</AsyncButton>
+                    <AsyncButton className="btn p" onClick={async () => {
+                      const e = erroDaData(date)
+                      if (e) return notify(e, 'err')
+                      await markReceived(r, { date, method }); setDate(''); notify('Recebido.', 'ok')
+                    }}>Marcar como recebido</AsyncButton>
                   </div>
                 ) : null}
               </>
@@ -216,8 +220,8 @@ export default function Receber() {
         ) : null}
       </div>
 
-      {adding ? <LancarNoProjeto projects={data.projects} clients={data.clients} onClose={() => setAdding(false)} /> : null}
-      {mover ? <LancarNoProjeto projects={data.projects} clients={data.clients} origem={mover} onClose={() => setMover(null)} /> : null}
+      {adding ? <LancarNoProjeto projects={data.projects} clients={data.clients} valores={data.fin?.valores || []} onClose={() => setAdding(false)} /> : null}
+      {mover ? <LancarNoProjeto projects={data.projects} clients={data.clients} valores={data.fin?.valores || []} origem={mover} onClose={() => setMover(null)} /> : null}
     </div>
   )
 }
@@ -239,28 +243,36 @@ function EditDue({ r }) {
   )
 }
 
-// Lançamento sempre dentro de um projeto (obrigatório). Com `origem`, move uma parcela antiga sem projeto:
-// cria o item na comanda, o recebimento (se já foi recebida) e arquiva a parcela antiga.
-function LancarNoProjeto({ projects, clients, origem = null, onClose }) {
+// Lançamento sempre dentro de um projeto (obrigatório). Primeiro a pergunta que evita contar duas vezes:
+// é dinheiro de um valor que o projeto já tem, ou é um valor novo? Só o valor novo aumenta o faturado.
+// Com `origem`, move uma parcela antiga sem projeto e arquiva a parcela.
+function LancarNoProjeto({ projects, clients, valores, origem = null, onClose }) {
   const dono = origem ? projects.find((p) => p.client_id && p.client_id === origem.client_id) : null
   const [f, setF] = useState({
-    project_id: dono?.id || '', kind: origem ? 'base' : 'adicional', description: origem?.description || '',
-    amount_cents: origem?.amount_cents || 0, data: origem?.received_on || origem?.due_on || today(), received: Boolean(origem?.received_on),
+    project_id: dono?.id || '', oque: '', kind: 'adicional', description: origem?.description || '',
+    amount_cents: origem?.amount_cents || 0, data: origem?.received_on || origem?.due_on || '', received: Boolean(origem?.received_on),
     method: origem?.method || 'Pix',
   })
   const [erro, setErro] = useState('')
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }))
+  const temValor = valores.some((v) => v.project_id === f.project_id)
+  const oque = !temValor ? 'novo' : f.oque
+  const pagamento = oque === 'pagamento'
   const nomeCliente = (id) => clients.find((c) => c.id === id)?.name
   const opcoes = projects.map((p) => [p.id, `${nomeCliente(p.client_id) || 'Sem cliente'} · ${p.name}`])
   const salvar = async () => {
-    const e = !f.project_id ? 'Escolha o projeto: todo valor precisa pertencer a um projeto.' : validarValor(f.amount_cents)
+    const recebeu = pagamento || (f.received && f.kind !== 'desconto')
+    const e = !f.project_id ? 'Escolha o projeto: todo valor precisa pertencer a um projeto.'
+      : !oque ? 'Diga se é pagamento de um valor que já existe ou um valor novo.'
+        : origem && pagamento && !origem.received_on ? 'Esta parcela ainda não foi recebida e o projeto já tem o valor: feche e use Arquivar.'
+          : validarValor(f.amount_cents) || erroDaData(f.data, { futuro: !recebeu })
     setErro(e)
     if (e) return
     const projeto = projects.find((p) => p.id === f.project_id)
     const comandaId = await comandaDoProjeto(projeto)
-    const item = await insert('project_valores', { project_id: projeto.id, kind: f.kind, description: f.description.trim() || null, amount_cents: f.amount_cents, on_date: f.data, ...(comandaId ? { comanda_id: comandaId } : {}) })
-    if (f.received && f.kind !== 'desconto') {
-      await insert('project_recebimentos', { project_id: projeto.id, amount_cents: f.amount_cents, received_on: origem?.received_on || f.data, method: f.method, notes: origem ? 'Movido de Contas a receber' : null, ...(comandaId ? { comanda_id: comandaId, valor_id: item?.id || null } : {}) })
+    const item = pagamento ? null : await insert('project_valores', { project_id: projeto.id, kind: f.kind, description: f.description.trim() || null, amount_cents: f.amount_cents, on_date: f.data, ...(comandaId ? { comanda_id: comandaId } : {}) })
+    if (recebeu) {
+      await insert('project_recebimentos', { project_id: projeto.id, amount_cents: f.amount_cents, received_on: f.data, method: f.method, notes: origem ? 'Movido de Contas a receber' : f.description.trim() || null, ...(comandaId ? { comanda_id: comandaId, valor_id: item?.id || null } : {}) })
     }
     if (origem) await archive('receivables', origem.id, { quiet: true })
     notify(origem ? 'Movido para o projeto.' : 'Lançado no projeto.', 'ok')
@@ -268,15 +280,20 @@ function LancarNoProjeto({ projects, clients, origem = null, onClose }) {
   }
   return (
     <Modal title={origem ? 'Mover para um projeto' : 'Lançar em um projeto'} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><AsyncButton className="btn p" onClick={salvar}>Salvar</AsyncButton></>}>
-      <p className="lbl">{origem ? 'A parcela antiga sai de Contas a receber e passa a valer dentro da comanda do projeto escolhido.' : 'O valor entra na comanda do projeto, soma no faturamento e aparece em Contas a receber como saldo do projeto.'}</p>
+      {origem ? <p className="lbl">A parcela antiga sai de Contas a receber e passa a valer dentro do projeto escolhido.</p> : null}
       <div className="fields">
-        <Field label="Projeto"><Select value={f.project_id} onChange={(v) => set('project_id')(v || '')} placeholder="Escolha o projeto" options={opcoes} /></Field>
-        <Field label="Tipo"><Select value={f.kind} onChange={(v) => set('kind')(v || 'adicional')} options={Object.fromEntries(Object.entries(TIPOS_VALOR).filter(([k]) => k !== 'mensalidade'))} /></Field>
+        <Field label="Projeto"><Select value={f.project_id} onChange={(v) => setF((x) => ({ ...x, project_id: v || '', oque: '' }))} placeholder="Escolha o projeto" options={opcoes} /></Field>
+        {temValor ? (
+          <Field label="O que é este lançamento">
+            <Select value={f.oque} onChange={(v) => set('oque')(v || '')} placeholder="Escolha" options={[['pagamento', 'Dinheiro de um valor que o projeto já tem'], ['novo', 'Valor novo (aumenta o faturado)']]} />
+          </Field>
+        ) : null}
+        {oque === 'novo' ? <Field label="Tipo"><Select value={f.kind} onChange={(v) => set('kind')(v || 'adicional')} options={Object.fromEntries(Object.entries(TIPOS_VALOR).filter(([k]) => k !== 'mensalidade'))} /></Field> : null}
         <Field label="Descrição"><input className="in" value={f.description} onChange={(e) => set('description')(e.target.value)} /></Field>
         <Field label="Valor"><MoneyInput value={f.amount_cents} onChange={set('amount_cents')} /></Field>
-        <Field label="Data"><input type="date" className="in" value={f.data} onChange={(e) => set('data')(e.target.value)} /></Field>
+        <DataReal label={pagamento || f.received ? 'Dia em que caiu' : 'Data da venda'} futuro={!(pagamento || f.received)} value={f.data} onChange={set('data')} />
       </div>
-      {f.kind !== 'desconto' ? <label className="check"><input type="checkbox" checked={f.received} onChange={(e) => set('received')(e.target.checked)} />Já recebido</label> : null}
+      {oque === 'novo' && f.kind !== 'desconto' ? <label className="check"><input type="checkbox" checked={f.received} onChange={(e) => set('received')(e.target.checked)} />Já recebido, nesta mesma data</label> : null}
       {erro ? <div className="note r">{erro}</div> : null}
     </Modal>
   )

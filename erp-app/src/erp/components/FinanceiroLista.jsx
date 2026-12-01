@@ -13,7 +13,9 @@ export async function carregarFinanceiro() {
     ['project_valores', 'project_recebimentos', 'project_comissao', 'project_comissao_pagamentos', 'project_comissao_abatimentos']
       .map((t) => fetchRows(t, { order: 'created_at' })))
   const comandas = await fetchRows('project_comandas', { order: 'created_at' }).catch(() => [])
-  return { valores, recebimentos, parceiros, pagamentos, abatimentos, comandas }
+  // sem a taxa do cartão a comissão e o que falta receber saem errados
+  const cartoes = await fetchRows('project_cartao', { order: 'created_at' }).catch(() => [])
+  return { valores, recebimentos, parceiros, pagamentos, abatimentos, comandas, cartoes }
 }
 
 // Lista de projetos com os saldos em colunas, filtros e totais no rodapé.

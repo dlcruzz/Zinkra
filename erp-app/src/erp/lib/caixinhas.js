@@ -4,6 +4,7 @@
 // Dinheiro em centavos (inteiro). Percentual vira pontos-base (1% = 100) antes da conta.
 
 import { today } from './format'
+import { ehAcerto } from './financeiro'
 
 export const ORDEM = ['gastar', 'guardar', 'caixa', 'invest']
 // O sistema guarda só o dinheiro da Zinkra (caixa e investimento). As partes do Danilo (gastar e guardar)
@@ -88,7 +89,8 @@ export function entradasDasCaixinhas({ fin = {}, saas = {}, linhas = [], configs
       repasse: feito.get(chave) || null, repassado: feito.has(chave),
     })
   }
-  for (const r of fin.recebimentos || []) adiciona('recebimento', r, r.received_on, comissaoDoRecebimento(Number(r.amount_cents) || 0, finDoProjeto.get(r.project_id), r.comissao_cents))
+  // acerto sem dinheiro não é dividido: nada entrou na conta
+  for (const r of (fin.recebimentos || []).filter((x) => !ehAcerto(x))) adiciona('recebimento', r, r.received_on, comissaoDoRecebimento(Number(r.amount_cents) || 0, finDoProjeto.get(r.project_id), r.comissao_cents))
   for (const r of saas.recebimentos || []) adiciona('saas', r, r.received_on, 0)
   return out.sort((a, b) => (a.data === b.data ? 0 : a.data < b.data ? 1 : -1))
 }

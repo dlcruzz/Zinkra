@@ -54,7 +54,6 @@ const firstPending = (l) => !l.last_contact_at && (!l.next_step_code || FIRST.ha
 
 const readModelo = () => { try { return localStorage.getItem(MOD_KEY) || '' } catch { return '' } }
 const saveModelo = (m) => { try { localStorage.setItem(MOD_KEY, m) } catch { /* sem storage */ } }
-const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 // prefixo dos códigos da coleção (AR1, ARF1… → "AR")
 function prefixOf(items) {

@@ -3,7 +3,7 @@
 // é mais simples e barato do que manter dezenas de views no banco.
 import { useData, fetchRows, onChange } from './data'
 import { getPipelines } from './automations'
-import { calcularCarteira, semDuplicidade, saldoPrevistoAte, separarSemProjeto } from './financeiro'
+import { calcularCarteira, semDuplicidade, saldoPrevistoAte, separarSemProjeto, separarFinanceiro, separarComissoesSoltas, ehAcerto, resultado, resumoSaas, mesesCobrados } from './financeiro'
 import { entradasDasCaixinhas, saldosCaixinhas, pagaveisDeCompras } from './caixinhas'
 import { addDays, today, inRange, startOfMonth, endOfMonth, startOfWeek } from './format'
 
@@ -70,17 +70,25 @@ async function loadWorldFresh() {
     safe(fetchRows('compras_reservas', { order: null })),
   ])
   const settings = Object.fromEntries(settingsRows.map((r) => [r.key, r.value]))
-  // todo valor pertence a um projeto: parcela antiga sem projeto fica fora das contas e vira aviso (w.semProjeto)
-  const { vinculadas, semProjeto } = separarSemProjeto(receivables, projects)
-  const world = {
-    semProjeto, P, leads, activities, tasks, projects, receivables: vinculadas, payables, proposals, items, contracts, clients, goals, meetings,
+  const base = {
+    P, leads, activities, tasks, projects, receivables, payables, proposals, items, contracts, clients, goals, meetings,
     timeEntries, commissions, terms: [], ideas, dismissals, settings, playbooks, partners, milestones,
   }
-  const comProjetos = comFinanceiroDosProjetos(world, {
-    valores: finValores, recebimentos: finRecebimentos, parceiros: finParceiros, pagamentos: finPagamentos, abatimentos: finAbatimentos, comandas: finComandas, cartoes: finCartoes,
+  return montarMundo(base, {
+    fin: { valores: finValores, recebimentos: finRecebimentos, parceiros: finParceiros, pagamentos: finPagamentos, abatimentos: finAbatimentos, comandas: finComandas, cartoes: finCartoes },
+    saas: { produtos: saasProdutos, assinaturas: saasAssinaturas, recebimentos: saasRecebimentos },
+    caixinhas: { configs: cxConfigs, repasses: cxRepasses, movimentos: cxMovimentos, compras, reservas: comprasReservas },
   })
-  const comSaasW = comSaas(comProjetos, { produtos: saasProdutos, assinaturas: saasAssinaturas, recebimentos: saasRecebimentos })
-  return comCaixinhas(comSaasW, { configs: cxConfigs, repasses: cxRepasses, movimentos: cxMovimentos, compras, reservas: comprasReservas })
+}
+
+// Monta o "mundo" a partir das linhas do banco. Todo valor precisa de projeto e cliente: o que não tem fica
+// fora das contas e vira aviso (w.semProjeto, w.comissoesSoltas, w.semCliente).
+export function montarMundo(base, { fin, saas, caixinhas }) {
+  const { vinculadas, semProjeto } = separarSemProjeto(base.receivables, base.projects)
+  const { payables, soltas } = separarComissoesSoltas(base.payables, base.commissions, base.projects)
+  const { fin: finValido, semCliente } = separarFinanceiro(fin, base.projects)
+  const world = { ...base, receivables: vinculadas, payables, semProjeto, comissoesSoltas: soltas, semCliente }
+  return comCaixinhas(comSaas(comFinanceiroDosProjetos(world, finValido), saas), caixinhas)
 }
 
 // Financeiro SaaS: cada recebimento de produto vira uma entrada já recebida no caixa (uma vez só).
@@ -114,7 +122,8 @@ export function comFinanceiroDosProjetos(w, fin) {
   if (!linhas.length) return { ...w, fin, carteira: { linhas, totais } }
   const { receivables, payables } = semDuplicidade(w, fin)
   const frente = (id) => w.projects.find((p) => p.id === id)?.front || 'sites'
-  const entradas = fin.recebimentos.map((r) => ({ id: 'proj-rec-' + r.id, contract_id: null, front: frente(r.project_id),
+  // acerto sem dinheiro quita o projeto, mas não é entrada de caixa
+  const entradas = fin.recebimentos.filter((r) => !ehAcerto(r)).map((r) => ({ id: 'proj-rec-' + r.id, contract_id: null, front: frente(r.project_id),
     amount_cents: r.amount_cents, due_on: r.received_on, received_on: r.received_on }))
   const saidas = fin.pagamentos.map((p) => ({ id: 'proj-pag-' + p.id, category: 'Comissões', recurrence: 'once', series_id: null,
     amount_cents: p.amount_cents, due_on: p.paid_on, paid_on: p.paid_on }))
@@ -163,7 +172,8 @@ export function metricValue(w, metric, userId, from, to) {
       return w.leads.filter((l) => l.won_at && inRange(l.won_at, from, to) && (!userId || l.owner_id === userId || l.handed_off_by === userId))
         .reduce((a, l) => a + (l.estimated_value_cents || 0), 0)
     case 'faturamento':
-      return w.receivables.filter((r) => r.received_on && inRange(r.received_on, from, to)).reduce((a, r) => a + r.amount_cents, 0)
+      // mesma definição da Visão geral: valor fechado no período
+      return resultado(w, { de: from, ate: to }).faturado
     default:
       return 0
   }
@@ -185,8 +195,12 @@ export function cashSummary(w, ref = today()) {
   const pay30 = w.payables.filter((p) => unpaid(p) && p.due_on <= in30).reduce((a, p) => a + p.amount_cents, 0)
   const payWeek = w.payables.filter((p) => unpaid(p) && p.due_on >= ref && p.due_on <= addDays(ref, 7))
   const overdueP = w.payables.filter((p) => unpaid(p) && p.due_on < ref)
+  // recorrente por mês: contratos antigos, assinaturas do SaaS e mensalidades das comandas
+  const mensalidades = (w.fin?.valores || []).filter((v) => v.kind === 'mensalidade' && mesesCobrados(v, ref) > 0 && (!v.ends_on || v.ends_on >= ref))
   const mrr = w.contracts.filter((c) => c.kind === 'recurring' && c.active && (!c.ends_on || c.ends_on >= ref))
     .reduce((a, c) => a + (c.monthly_cents || 0), 0)
+    + resumoSaas(w.saas || {}, ref).mrr
+    + mensalidades.reduce((a, v) => a + (Number(v.amount_cents) || 0), 0)
   // saldo: tudo que entrou menos tudo que saiu (desde o início do uso do ERP)
   const cash = w.receivables.filter((r) => r.received_on).reduce((a, r) => a + r.amount_cents, 0)
     - w.payables.filter((p) => p.paid_on).reduce((a, p) => a + p.amount_cents, 0)

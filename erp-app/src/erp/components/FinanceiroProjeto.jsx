@@ -2,10 +2,11 @@ import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, fetchOne, insert, update, remove, archive, notify } from '../lib/data'
-import { brl, dmy, hm, today } from '../lib/format'
+import { brl, dmy, hm, erroDaData } from '../lib/format'
 import { comissaoDoRecebimento } from '../lib/caixinhas'
-import { calcularProjeto, resumoComanda, linhaDoTempo, validarValor, avisoRecebimento, avisoAbatimento, ALERTAS, TIPOS_VALOR, FORMAS_RECEBIMENTO } from '../lib/financeiro'
-import { Card, Kpi, Loading, ErrorBox, Modal, Field, Select, MoneyInput, AsyncButton, useConfirm, Badge } from './ui'
+import { calcularProjeto, resumoComanda, linhaDoTempo, validarValor, avisoRecebimento, avisoAbatimento, calcularCarteira, ehAcerto, ALERTAS, TIPOS_VALOR, FORMAS_RECEBIMENTO, FORMA_ACERTO } from '../lib/financeiro'
+import { Card, Kpi, Loading, ErrorBox, Modal, Field, Select, MoneyInput, DataReal, AsyncButton, useConfirm, Badge } from './ui'
+import { carregarFinanceiro } from './FinanceiroLista'
 import { Icon } from '../lib/icons'
 import { CartaoCampos, ComissaoCampos, cartaoDoBanco, comissaoDoBanco, cartaoParaBanco, comissaoParaBanco, gravarCartao, gravarComissao } from './CartaoComissao'
 
@@ -23,7 +24,7 @@ export function useFinanceiroProjeto(projectId, clientId = null) {
   return useData(async () => {
     const where = (q) => q.eq('project_id', projectId)
     try {
-      const [valores, recebimentos, parceiros, pagamentos, abatimentos, partners, comandas, historico, cliente, legados, cartoes, repasseOk] = await Promise.all([
+      const [valores, recebimentos, parceiros, pagamentos, abatimentos, partners, comandas, historico, cliente, legados, cartoes, repasseOk, acertoOk] = await Promise.all([
         fetchRows('project_valores', { where, order: 'on_date' }),
         fetchRows('project_recebimentos', { where, order: 'received_on' }),
         fetchRows('project_comissao', { where, order: 'created_at' }),
@@ -37,9 +38,11 @@ export function useFinanceiroProjeto(projectId, clientId = null) {
         opcional(fetchRows('project_cartao', { where, order: 'created_at' })),
         // sem erp-repasse-parceiro.sql a coluna não existe: o resto segue funcionando
         fetchRows('project_recebimentos', { select: 'id, comissao_cents', limit: 1, order: null }).then(() => true, () => false),
+        // idem para o acerto sem dinheiro (arquivo da Etapa 2)
+        fetchRows('project_comissao_abatimentos', { select: 'id, recebimento_id', limit: 1, order: null }).then(() => true, () => false),
       ])
       // cartoes === null: o banco ainda não tem o arquivo erp-cartao-comissao.sql (o resto segue funcionando)
-      return { valores, recebimentos, parceiro: parceiros[0] || null, pagamentos, abatimentos, partners, comandas, historico, cliente, legados, cartoes, cartao: cartoes?.[0] || null, repasseOk }
+      return { valores, recebimentos, parceiro: parceiros[0] || null, pagamentos, abatimentos, partners, comandas, historico, cliente, legados, cartoes, cartao: cartoes?.[0] || null, repasseOk, acertoOk }
     } catch (e) {
       if (FALTA_TABELA.test(e?.message || '')) return { semTabelas: true }
       throw e
@@ -130,7 +133,8 @@ export default function FinanceiroProjeto({ project, onChanged }) {
 
       <section className="grid-kpi" aria-label="Saldos do projeto">
         <Kpi label="Valor total" value={brl(fin.valorTotal)} hint={fin.temCartao ? `cai na conta ${brl(fin.valorLiquido)} · taxa do cartão ${brl(fin.taxaCartao)}` : `${data.valores.length} item(ns) de valor`} />
-        <Kpi label="Recebido" value={brl(fin.recebido)} accent={fin.recebido > 0 && fin.faltaReceber === 0} bar={fin.valorTotal ? (fin.recebido / fin.valorTotal) * 100 : 0} />
+        <Kpi label="Recebido" value={brl(fin.recebido)} accent={fin.recebido > 0 && fin.faltaReceber === 0} bar={fin.valorTotal ? (fin.recebido / fin.valorTotal) * 100 : 0}
+          hint={fin.acertos ? `${brl(fin.recebidoDinheiro)} em dinheiro · ${brl(fin.acertos)} descontados de comissão` : undefined} />
         <Kpi label="Falta receber" value={brl(fin.faltaReceber)} hint={fin.excedenteRecebido ? `recebido ${brl(fin.excedenteRecebido)} acima do total` : undefined} hintClass="lbl warn" />
         <Kpi label="Comissão a pagar" value={brl(fin.comissaoAPagar)} danger={false}
           hint={fin.temParceiro ? `de ${brl(fin.comissaoTotal)} · já paga ${brl(fin.comissaoPaga)}${fin.abatido ? ` · abatido ${brl(fin.abatido)}` : ''}` : 'sem parceiro neste projeto'} />
@@ -152,11 +156,7 @@ export default function FinanceiroProjeto({ project, onChanged }) {
         <div className="note info fin-vazio">
           <span>Este projeto ainda não tem valor combinado. Cadastre o valor base para o ERP calcular os saldos{project.value_cents ? ` (o cadastro do projeto diz ${brl(project.value_cents)}).` : '.'}</span>
           {canEdit && project.value_cents ? (
-            <AsyncButton className="btn s p" onClick={async () => {
-              const comandaId = await garantirComanda()
-              await insert('project_valores', { project_id: project.id, kind: 'base', description: 'Valor combinado', amount_cents: project.value_cents, ...(comandaId ? { comanda_id: comandaId } : {}) })
-              onChanged?.()
-            }}>Usar {brl(project.value_cents)} como valor base</AsyncButton>
+            <button type="button" className="btn s p" onClick={() => setModal({ novoBase: project.value_cents })}>Usar {brl(project.value_cents)} como valor base</button>
           ) : null}
         </div>
       ) : null}
@@ -189,7 +189,8 @@ export default function FinanceiroProjeto({ project, onChanged }) {
           <Card pad title={<h2>Linha do tempo</h2>} action={<span className="lbl">{tempo.length} lançamento(s)</span>}>
             {tempo.length ? (
               <ol className="fin-tempo">
-                {tempo.map((e) => <Evento key={e.tipo + e.row.id} e={e} itens={itensPorId} canDelete={canDelete} onDelete={apagar} onRepasse={canEdit && fin.temParceiro && data.repasseOk ? (row) => setModal({ repasse: row }) : null} />)}
+                {tempo.map((e) => <Evento key={e.tipo + e.row.id} e={e} itens={itensPorId} canDelete={canDelete} onDelete={apagar} onRepasse={canEdit && fin.temParceiro && data.repasseOk ? (row) => setModal({ repasse: row }) : null}
+                  onAcerto={canEdit && data.acertoOk ? (row) => setModal({ acerto: row }) : null} />)}
               </ol>
             ) : <p className="lbl">Nada lançado ainda. Use os botões acima.</p>}
           </Card>
@@ -240,7 +241,7 @@ export default function FinanceiroProjeto({ project, onChanged }) {
               <dt>Faturado (valor cheio)</dt><dd className="num">{brl(fin.valorTotal)}</dd>
               {fin.temCartao ? <><dt>Taxa do cartão</dt><dd className="num">− {brl(fin.taxaCartao)}</dd></> : null}
               {fin.temParceiro ? <><dt>Comissão</dt><dd className="num">− {brl(fin.comissaoTotal)}</dd></> : null}
-              {fin.abatido ? <><dt>Abatimentos</dt><dd className="num">+ {brl(fin.abatido)}</dd></> : null}
+              {fin.lucroPrevisto > fin.valorLiquido - fin.comissaoTotal ? <><dt>Desconto na comissão</dt><dd className="num">+ {brl(fin.lucroPrevisto - (fin.valorLiquido - fin.comissaoTotal))}</dd></> : null}
               <dt>Sobra para a Zinkra</dt><dd className="num ok">{brl(fin.lucroPrevisto)}</dd>
             </dl>
             <span className="lbl" style={{ display: 'block', marginTop: 8 }}>É esta sobra (e não o valor cheio) que as caixinhas dividem, conforme o dinheiro cai.</span>
@@ -261,8 +262,9 @@ export default function FinanceiroProjeto({ project, onChanged }) {
       {modal === 'cartao' ? <CartaoModal project={project} atual={data.cartao} fin={fin} onClose={fechar} /> : null}
       {modal?.repasse ? <RepasseModal recebimento={modal.repasse} fin={fin} pagamentos={data.pagamentos} project={project} onClose={fechar} /> : null}
       {modal === 'previsao' && comanda ? <PrevisaoModal comanda={comanda} onClose={fechar} /> : null}
-      {['recebimento', 'adicional', 'pagamento', 'abatimento'].includes(modal) || modal?.editar
-        ? <LancamentoModal tipo={modal?.editar ? 'adicional' : modal} editar={modal?.editar} project={project} fin={fin} itens={data.valores} repasseOk={data.repasseOk} parceiroNome={data.parceiro?.partner_name}
+      {modal?.acerto ? <ConverterAcertoModal recebimento={modal.acerto} project={project} onClose={fechar} /> : null}
+      {['recebimento', 'adicional', 'pagamento', 'abatimento'].includes(modal) || modal?.editar || modal?.novoBase
+        ? <LancamentoModal tipo={modal?.editar || modal?.novoBase ? 'adicional' : modal} editar={modal?.editar} novoBase={modal?.novoBase} project={project} fin={fin} itens={data.valores} repasseOk={data.repasseOk} acertoOk={data.acertoOk} parceiroNome={data.parceiro?.partner_name}
             temComandas={temComandas} garantirComanda={garantirComanda} onClose={fechar} /> : null}
     </div>
   )
@@ -284,11 +286,11 @@ function descreverLog(l) {
   return <span className="fin-hist-t">{TABELA_LOG[l.tabela] || l.tabela} {l.acao}{nome ? ` · ${nome}` : ''}{quanto ? ` · ${quanto}` : ''}</span>
 }
 
-function Evento({ e, itens, canDelete, onDelete, onRepasse }) {
+function Evento({ e, itens, canDelete, onDelete, onRepasse, onAcerto }) {
   const r = e.row
   const cfg = {
     valor: { cor: r.kind === 'desconto' ? 'red' : 'blue', icone: r.kind === 'desconto' ? 'zap' : 'plus', titulo: `${rotuloItem(r)}${r.kind === 'mensalidade' ? ' (por mês)' : ''}`, sinal: r.kind === 'desconto' ? '−' : '+', tabela: 'project_valores', texto: 'este valor' },
-    recebimento: { cor: 'green', icone: 'down', titulo: `Recebimento${r.method ? ` · ${r.method}` : ''}${r.valor_id && itens[r.valor_id] ? ` · ref. ${itens[r.valor_id]}` : ''}${r.comissao_cents != null ? ` · repassado ao parceiro ${brl(r.comissao_cents)}` : ''}${r.notes ? ` · ${r.notes}` : ''}`, sinal: '+', tabela: 'project_recebimentos', texto: 'este recebimento' },
+    recebimento: { cor: ehAcerto(r) ? 'blue' : 'green', icone: 'down', titulo: `${ehAcerto(r) ? 'Acerto sem dinheiro (descontado da comissão)' : `Recebimento${r.method ? ` · ${r.method}` : ''}`}${r.valor_id && itens[r.valor_id] ? ` · ref. ${itens[r.valor_id]}` : ''}${r.comissao_cents != null ? ` · repassado ao parceiro ${brl(r.comissao_cents)}` : ''}${r.notes ? ` · ${r.notes}` : ''}`, sinal: '+', tabela: 'project_recebimentos', texto: 'este recebimento' },
     pagamento: { cor: 'yel', icone: 'send', titulo: `Pagamento de comissão${r.notes ? ` · ${r.notes}` : ''}`, sinal: '−', tabela: 'project_comissao_pagamentos', texto: 'este pagamento de comissão' },
     abatimento: { cor: 'red', icone: 'zap', titulo: `Abatimento · ${r.reason}`, sinal: '−', tabela: 'project_comissao_abatimentos', texto: 'este abatimento' },
   }[e.tipo]
@@ -300,7 +302,8 @@ function Evento({ e, itens, canDelete, onDelete, onRepasse }) {
         <span className="lbl num">{dmy(e.data)}{r.bank_tx_id ? <> · <Badge kind="g" dot={false}>conciliado</Badge></> : null}</span>
       </div>
       <span className="num fin-ev-v">{cfg.sinal} {brl(e.valor)}</span>
-      {e.tipo === 'recebimento' && onRepasse ? <button type="button" className="btn s ic g" title={r.comissao_cents != null ? `Repassado ao parceiro: ${brl(r.comissao_cents)}` : 'Informar quanto foi repassado ao parceiro'} aria-label="Repasse ao parceiro" onClick={() => onRepasse(r)}><Icon name="send" size={13} /></button> : null}
+      {e.tipo === 'recebimento' && onAcerto && !ehAcerto(r) && !r.comissao_pagamento_id ? <button type="button" className="btn s g" title="Este valor não entrou: foi descontado da comissão de um parceiro" onClick={() => onAcerto(r)}>Foi desconto</button> : null}
+      {e.tipo === 'recebimento' && onRepasse && !ehAcerto(r) ? <button type="button" className="btn s ic g" title={r.comissao_cents != null ? `Repassado ao parceiro: ${brl(r.comissao_cents)}` : 'Informar quanto foi repassado ao parceiro'} aria-label="Repasse ao parceiro" onClick={() => onRepasse(r)}><Icon name="send" size={13} /></button> : null}
       {canDelete ? <button type="button" className="btn s ic g" aria-label="Apagar lançamento" onClick={() => onDelete(cfg.tabela, r.id, cfg.texto)}><Icon name="trash" size={13} /></button> : null}
     </li>
   )
@@ -309,31 +312,63 @@ function Evento({ e, itens, canDelete, onDelete, onRepasse }) {
 const TITULOS = { recebimento: 'Registrar recebimento', adicional: 'Adicionar item na comanda', pagamento: 'Registrar pagamento de comissão', abatimento: 'Registrar abatimento' }
 const GERAL = '_geral'
 
-function LancamentoModal({ tipo, editar, project, fin, itens, temComandas, garantirComanda, repasseOk, parceiroNome, onClose }) {
+// Projetos com parceiro, para escolher de qual comissão sai o desconto.
+function useComissoes(ativo) {
+  return useData(async () => {
+    if (!ativo) return []
+    const [fin, projetos, clientes] = await Promise.all([carregarFinanceiro(), fetchRows('projects'), fetchRows('clients', { select: 'id, name' }).catch(() => [])])
+    return calcularCarteira(fin, projetos).linhas.filter((l) => l.fin.temParceiro).map((l) => ({
+      id: l.projeto.id, falta: l.fin.comissaoAPagar,
+      rotulo: `${clientes.find((c) => c.id === l.projeto.client_id)?.name || 'Sem cliente'} · ${l.projeto.name} (falta pagar ${brl(l.fin.comissaoAPagar)})`,
+    }))
+  }, TABELAS_FIN, [ativo])
+}
+
+// grava o lado do parceiro; se falhar, desfaz o recebimento para não ficar pela metade
+async function gravarDesconto({ alvo, valor, data, recebimentoId, project }) {
+  await insert('project_comissao_abatimentos', { project_id: alvo, amount_cents: valor, on_date: data, reason: `Descontado do que o cliente devia em ${project.name}`, recebimento_id: recebimentoId })
+}
+
+function CamposDesconto({ valor, alvo, onAlvo, lista }) {
+  const escolhida = lista.find((x) => x.id === alvo)
+  return (
+    <>
+      <Field label="Descontar da comissão de qual projeto"><Select value={alvo} onChange={(v) => onAlvo(v || '')} placeholder="Escolha o projeto" options={lista.map((x) => [x.id, x.rotulo])} /></Field>
+      {escolhida && valor > escolhida.falta ? <div className="note y">Esse projeto tem só {brl(escolhida.falta)} de comissão a pagar. Se salvar, o parceiro fica devendo a diferença: confira se o pagamento já lançado lá aconteceu mesmo.</div> : null}
+    </>
+  )
+}
+
+function LancamentoModal({ tipo, editar, novoBase, project, fin, itens, temComandas, garantirComanda, repasseOk, acertoOk, parceiroNome, onClose }) {
   const [f, setF] = useState({
-    valor: editar?.amount_cents || 0,
-    data: (editar && (editar.kind === 'mensalidade' ? editar.starts_on : editar.on_date)) || today(),
+    valor: editar?.amount_cents || novoBase || 0,
+    // lançamento novo começa sem data: você precisa ver e escolher
+    data: (editar && (editar.kind === 'mensalidade' ? editar.starts_on : editar.on_date)) || '',
     fim: editar?.ends_on || '',
     forma: 'Pix', obs: '', motivo: '',
-    kind: editar?.kind || 'adicional', desc: editar?.description || '', item: GERAL,
-    repasse: 0, repasseTocou: false,
+    kind: editar?.kind || (novoBase ? 'base' : 'adicional'), desc: editar?.description || (novoBase ? 'Valor combinado' : ''), item: GERAL,
+    repasse: null, acerto: false, alvo: '',
   })
   const [erro, setErro] = useState('')
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }))
   const mensal = tipo === 'adicional' && f.kind === 'mensalidade'
   const aviso = f.valor > 0 && !editar ? (tipo === 'recebimento' ? avisoRecebimento(fin, f.valor) : tipo === 'abatimento' ? avisoAbatimento(fin, f.valor) : '') : ''
-  // pergunta do repasse: quanto deste recebimento você mandou ao parceiro agora (o resto fica com você e vai para as caixinhas)
-  const perguntaRepasse = tipo === 'recebimento' && !editar && fin.temParceiro && repasseOk
-  const sugestaoRepasse = perguntaRepasse ? comissaoDoRecebimento(f.valor, fin) : 0
-  const repasse = f.repasseTocou ? f.repasse : sugestaoRepasse
+  // pergunta do repasse: começa vazia e é obrigatória; nada é sugerido no lugar de quem sabe quanto saiu
+  const acerto = tipo === 'recebimento' && f.acerto
+  const perguntaRepasse = tipo === 'recebimento' && !editar && fin.temParceiro && repasseOk && !acerto
+  const repasse = f.repasse
+  const comissoes = useComissoes(acerto)
   const sugerido = tipo === 'recebimento' && !editar && fin.temCartao && fin.faltaReceber > 0 ? fin.faltaReceber : 0
   const opcoesItem = [[GERAL, 'Geral da comanda (sem item específico)'], ...itens.map((v) => [v.id, rotuloItem(v)])]
 
   const salvar = async () => {
     const e = validarValor(f.valor)
       || (tipo === 'abatimento' && !f.motivo.trim() ? 'Diga o motivo do abatimento.' : '')
-      || (!f.data ? (mensal ? 'Informe quando a cobrança começa.' : 'Informe a data.') : '')
+      || (!f.data && mensal ? 'Informe quando a cobrança começa.' : erroDaData(f.data, { futuro: tipo === 'adicional' }))
       || (mensal && f.fim && f.fim < f.data ? 'O fim da mensalidade não pode ser antes do início.' : '')
+      || (acerto && !f.alvo ? 'Escolha de qual comissão o valor foi descontado.' : '')
+      || (perguntaRepasse && repasse === null ? 'Diga quanto você repassou ao parceiro. Se não repassou nada, digite 0.' : '')
+      || (perguntaRepasse && repasse > f.valor ? 'O repasse ao parceiro não pode ser maior que o valor recebido.' : '')
     setErro(e)
     if (e) return
     const base = { project_id: project.id, amount_cents: f.valor }
@@ -351,14 +386,17 @@ function LancamentoModal({ tipo, editar, project, fin, itens, temComandas, garan
     }
     if (tipo === 'recebimento') {
       const comandaId = await garantirComanda()
-      if (perguntaRepasse && repasse > f.valor) { setErro('O repasse ao parceiro não pode ser maior que o valor recebido.'); return }
-      const rec = await insert('project_recebimentos', { ...base, received_on: f.data, method: f.forma, notes: f.obs.trim() || null,
+      const rec = await insert('project_recebimentos', { ...base, received_on: f.data, method: acerto ? FORMA_ACERTO : f.forma, notes: f.obs.trim() || null,
         ...(perguntaRepasse ? { comissao_cents: repasse } : {}),
         ...(comandaId ? { comanda_id: comandaId, valor_id: f.item === GERAL ? null : f.item } : {}) })
       // o repasse vira também um pagamento de comissão: o parceiro vê o que já recebeu
       if (perguntaRepasse && repasse > 0) {
         const pg = await insert('project_comissao_pagamentos', { project_id: project.id, amount_cents: repasse, paid_on: f.data, notes: 'Repassado junto do recebimento' })
         await update('project_recebimentos', rec.id, { comissao_pagamento_id: pg.id })
+      }
+      if (acerto) {
+        try { await gravarDesconto({ alvo: f.alvo, valor: f.valor, data: f.data, recebimentoId: rec.id, project }) }
+        catch (err) { await remove('project_recebimentos', rec.id, { quiet: true }); throw err }
       }
     }
     if (tipo === 'pagamento') await insert('project_comissao_pagamentos', { ...base, paid_on: f.data, notes: f.obs.trim() || null })
@@ -378,9 +416,11 @@ function LancamentoModal({ tipo, editar, project, fin, itens, temComandas, garan
           <Field label="Referente a"><Select value={f.item} onChange={(v) => set('item')(v || GERAL)} options={opcoesItem} /></Field>
         ) : null}
         <Field label={mensal ? 'Valor por mês' : 'Valor'}><MoneyInput value={f.valor} onChange={set('valor')} autoFocus /></Field>
-        <Field label={mensal ? 'Começa a cobrar em' : 'Data'}><input type="date" className="in" value={f.data} onChange={(e) => set('data')(e.target.value)} /></Field>
+        <DataReal label={mensal ? 'Começa a cobrar em' : tipo === 'recebimento' ? 'Dia em que caiu' : tipo === 'pagamento' ? 'Dia em que saiu' : tipo === 'adicional' ? 'Data da venda' : 'Data'} futuro={tipo === 'adicional'} value={f.data} onChange={set('data')} />
         {mensal ? <Field label="Termina em (opcional)"><input type="date" className="in" value={f.fim} onChange={(e) => set('fim')(e.target.value)} /></Field> : null}
-        {tipo === 'recebimento' ? <Field label="Forma"><Select value={f.forma} onChange={(v) => set('forma')(v || 'Pix')} options={FORMAS_RECEBIMENTO} /></Field> : null}
+        {tipo === 'recebimento' && acertoOk ? <label className="check"><input type="checkbox" checked={f.acerto} onChange={(e) => set('acerto')(e.target.checked)} />Não entrou dinheiro: foi descontado da comissão que você devia a um parceiro</label> : null}
+        {acerto ? <CamposDesconto valor={f.valor} alvo={f.alvo} onAlvo={set('alvo')} lista={comissoes.data || []} /> : null}
+        {tipo === 'recebimento' && !acerto ? <Field label="Forma"><Select value={f.forma} onChange={(v) => set('forma')(v || 'Pix')} options={FORMAS_RECEBIMENTO} /></Field> : null}
         {tipo === 'adicional' ? <Field label="Descrição"><input className="in"  placeholder={f.kind === 'desconto' ? 'Ex.: desconto combinado na entrega' : 'Ex.: página extra, integração, plano mensal'} value={f.desc} onChange={(e) => set('desc')(e.target.value)} /></Field> : null}
         {tipo === 'abatimento' ? <Field label="Motivo"><input className="in" placeholder="Ex.: melhoria do sistema" value={f.motivo} onChange={(e) => set('motivo')(e.target.value)} /></Field> : null}
         {tipo === 'recebimento' || tipo === 'pagamento' ? <Field label="Observação"><input className="in" value={f.obs} onChange={(e) => set('obs')(e.target.value)} /></Field> : null}
@@ -390,10 +430,10 @@ function LancamentoModal({ tipo, editar, project, fin, itens, temComandas, garan
         {perguntaRepasse ? (
           <div className="note info stack-s">
             <b>Você repassou algum valor ao {parceiroNome || 'parceiro'} agora?</b>
-            <Field label="Repassado ao parceiro neste recebimento" hint={`sugestão pela proporção: ${brl(sugestaoRepasse)}`}>
-              <MoneyInput value={repasse} onChange={(v) => setF((x) => ({ ...x, repasse: v, repasseTocou: true }))} />
+            <Field label="Repassado ao parceiro neste recebimento (obrigatório)" hint="digite 0 se não repassou nada">
+              <MoneyInput value={repasse} mostrarZero onChange={(v, texto) => set('repasse')(texto.trim() ? v : null)} />
             </Field>
-            <span>Fica com você <b>{brl(Math.max(0, f.valor - repasse))}</b>: é só isso que as caixinhas vão dividir. Comissão combinada {brl(fin.comissaoTotal)}, já paga {brl(fin.comissaoPaga)}.</span>
+            <span>{repasse === null ? 'Responda para ver quanto fica com você. ' : <>Fica com você <b>{brl(Math.max(0, f.valor - repasse))}</b>: é só isso que as caixinhas vão dividir. </>}Comissão combinada {brl(fin.comissaoTotal)}, já paga {brl(fin.comissaoPaga)}.</span>
           </div>
         ) : null}
         {tipo === 'recebimento' && !editar && fin.temParceiro && !repasseOk ? <div className="note y">Rode <span className="num">supabase/erp-repasse-parceiro.sql</span> no Supabase para informar quanto foi repassado ao parceiro. Enquanto isso, as caixinhas usam a proporção automática.</div> : null}
@@ -474,20 +514,25 @@ function CartaoModal({ project, atual, fin, onClose }) {
 
 // Ajusta, em um recebimento já lançado, quanto foi repassado ao parceiro (as caixinhas passam a dividir só o resto).
 function RepasseModal({ recebimento: r, fin, pagamentos, project, onClose }) {
-  const sugestao = comissaoDoRecebimento(r.amount_cents, fin)
-  const [valor, setValor] = useState(r.comissao_cents ?? sugestao)
+  const proporcional = comissaoDoRecebimento(r.amount_cents, fin)
+  const [valor, setValor] = useState(r.comissao_cents ?? null)
+  const [dia, setDia] = useState('')
   // se nada de comissão foi registrado à parte, já cria o pagamento para o parceiro; senão só acerta a divisão
   const [criarPagamento, setCriarPagamento] = useState(!r.comissao_pagamento_id && fin.comissaoPaga === 0)
   const [erro, setErro] = useState('')
   const ligado = pagamentos.find((p) => p.id === r.comissao_pagamento_id) || null
   const salvar = async () => {
-    if (valor > r.amount_cents) { setErro('O repasse não pode ser maior que o valor recebido.'); return }
+    const criar = !ligado && criarPagamento && valor > 0
+    const e = valor === null ? 'Diga quanto você repassou. Se não repassou nada, digite 0.'
+      : valor > r.amount_cents ? 'O repasse não pode ser maior que o valor recebido.' : criar ? erroDaData(dia) : ''
+    setErro(e)
+    if (e) return
     await update('project_recebimentos', r.id, { comissao_cents: valor })
     if (ligado) {
       if (valor > 0) await update('project_comissao_pagamentos', ligado.id, { amount_cents: valor })
       else await remove('project_comissao_pagamentos', ligado.id)
-    } else if (criarPagamento && valor > 0) {
-      const pg = await insert('project_comissao_pagamentos', { project_id: project.id, amount_cents: valor, paid_on: r.received_on, notes: 'Repassado junto do recebimento' })
+    } else if (criar) {
+      const pg = await insert('project_comissao_pagamentos', { project_id: project.id, amount_cents: valor, paid_on: dia, notes: 'Repassado junto do recebimento' })
       await update('project_recebimentos', r.id, { comissao_pagamento_id: pg.id })
     }
     notify('Repasse salvo. As caixinhas passam a dividir só o que ficou com você.', 'ok')
@@ -498,9 +543,52 @@ function RepasseModal({ recebimento: r, fin, pagamentos, project, onClose }) {
       footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><AsyncButton className="btn p" onClick={salvar}>Salvar</AsyncButton></>}>
       <div className="stack">
         <span className="lbl">Recebimento de {brl(r.amount_cents)} em {dmy(r.received_on)}. Quanto você mandou ao parceiro deste valor?</span>
-        <Field label="Repassado ao parceiro" hint={`sugestão pela proporção: ${brl(sugestao)}`}><MoneyInput value={valor} onChange={setValor} autoFocus /></Field>
-        <div className="note info">Fica com você <b>{brl(Math.max(0, r.amount_cents - valor))}</b>: é o que as caixinhas dividem.</div>
+        <Field label="Repassado ao parceiro" hint={`pela proporção combinada seriam ${brl(proporcional)}`}><MoneyInput value={valor} mostrarZero onChange={(v, texto) => setValor(texto.trim() ? v : null)} autoFocus /></Field>
+        {valor !== null ? <div className="note info">Fica com você <b>{brl(Math.max(0, r.amount_cents - valor))}</b>: é o que as caixinhas dividem.</div> : null}
+        {!ligado && criarPagamento && valor > 0 ? <DataReal label="Dia em que o repasse saiu" value={dia} onChange={setDia} /> : null}
         {!ligado ? <label className="check"><input type="checkbox" checked={criarPagamento} onChange={(e) => setCriarPagamento(e.target.checked)} />Registrar também como pagamento de comissão (desmarque se já registrou à parte)</label> : <span className="lbl">O pagamento de comissão ligado a este recebimento será acertado junto.</span>}
+        {erro ? <div className="note r">{erro}</div> : null}
+      </div>
+    </Modal>
+  )
+}
+
+// Um recebimento lançado como dinheiro, mas que foi descontado da comissão: vira acerto sem dinheiro.
+// Se na época você retirou das caixinhas para compensar, marque as retiradas e elas são devolvidas
+// (com um lançamento novo; nada é apagado).
+function ConverterAcertoModal({ recebimento: r, project, onClose }) {
+  const [alvo, setAlvo] = useState('')
+  const [devolver, setDevolver] = useState({})
+  const [erro, setErro] = useState('')
+  const comissoes = useComissoes(true)
+  const retiradas = useData(async () => fetchRows('caixinha_movimentos', { where: (q) => q.eq('feito_em', r.received_on).eq('tipo', 'saida'), order: 'created_at', ascending: true }).catch(() => []), ['caixinha_movimentos'], [r.id])
+  const escolhidas = (retiradas.data || []).filter((m) => devolver[m.id])
+  const salvar = async () => {
+    if (!alvo) { setErro('Escolha de qual comissão o valor foi descontado.'); return }
+    await gravarDesconto({ alvo, valor: r.amount_cents, data: r.received_on, recebimentoId: r.id, project })
+    await update('project_recebimentos', r.id, { method: FORMA_ACERTO, comissao_cents: null })
+    for (const m of escolhidas) {
+      await insert('caixinha_movimentos', { caixinha: m.caixinha, tipo: 'entrada', amount_cents: m.amount_cents, feito_em: r.received_on, descricao: 'Devolvido: o recebimento virou desconto de comissão' })
+    }
+    notify('Pronto: o valor deixou de contar como dinheiro recebido.', 'ok')
+    onClose()
+  }
+  return (
+    <Modal title="Foi desconto de comissão" size="sm" onClose={onClose}
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><AsyncButton className="btn p" onClick={salvar}>Confirmar</AsyncButton></>}>
+      <div className="stack">
+        <span className="lbl">{brl(r.amount_cents)} em {dmy(r.received_on)}. O projeto continua quitado nesse valor, mas ele sai do dinheiro recebido, do caixa e das caixinhas.</span>
+        <CamposDesconto valor={r.amount_cents} alvo={alvo} onAlvo={setAlvo} lista={comissoes.data || []} />
+        {retiradas.data?.length ? (
+          <div className="stack-s">
+            <b>Alguma destas retiradas foi para compensar este valor?</b>
+            {retiradas.data.map((m) => (
+              <label key={m.id} className="check"><input type="checkbox" checked={Boolean(devolver[m.id])} onChange={(e) => setDevolver((d) => ({ ...d, [m.id]: e.target.checked }))} />
+                {brl(m.amount_cents)} · {m.motivo || m.descricao}</label>
+            ))}
+            <span className="lbl">Marcadas: {brl(escolhidas.reduce((a, m) => a + m.amount_cents, 0))}</span>
+          </div>
+        ) : null}
         {erro ? <div className="note r">{erro}</div> : null}
       </div>
     </Modal>

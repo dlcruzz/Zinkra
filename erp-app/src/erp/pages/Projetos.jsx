@@ -8,6 +8,7 @@ import { PageHead, Seg, Loading, ErrorBox, Badge, Select, Empty } from '../compo
 import { PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS } from '../lib/constants'
 import { NewProject } from './Clientes'
 import FinanceiroLista from '../components/FinanceiroLista'
+import { calcularProjeto } from '../lib/financeiro'
 
 const OPEN = new Set(['briefing', 'design', 'desenvolvimento', 'revisao', 'ajustes'])
 
@@ -22,14 +23,15 @@ export default function Projetos() {
   const [drag, setDrag] = useState(null)
 
   const { data, loading, error, reload } = useData(async () => {
-    const [projects, tasks, clients, time] = await Promise.all([
+    const [projects, tasks, clients, time, itens] = await Promise.all([
       fetchRows('projects'),
       fetchRows('tasks', { select: 'id, project_id, status, due_on', limit: 5000 }),
       fetchRows('clients', { select: 'id, name' }).catch(() => []),
       fetchRows('time_entries', { select: 'project_id, task_id, minutes', order: null }).catch(() => []),
+      fetchRows('project_valores', { order: null }).catch(() => []),
     ])
-    return { projects, tasks, clients, time }
-  }, ['projects', 'tasks', 'time_entries'])
+    return { projects, tasks, clients, time, itens }
+  }, ['projects', 'tasks', 'time_entries', 'project_valores'])
 
   const rows = useMemo(() => {
     if (!data) return []
@@ -38,7 +40,9 @@ export default function Projetos() {
       const done = ts.filter((x) => x.status === 'done').length
       const taskIds = new Set(ts.map((x) => x.id))
       const mins = data.time.filter((e) => e.project_id === p.id || taskIds.has(e.task_id)).reduce((a, e) => a + (e.minutes || 0), 0)
-      return { ...p, total: ts.length, done, mins, client: data.clients.find((c) => c.id === p.client_id)?.name || '', semCliente: !p.client_id }
+      const itens = data.itens.filter((v) => v.project_id === p.id)
+      const valor = itens.length ? calcularProjeto({ valores: itens }).valorTotal : p.value_cents
+      return { ...p, value_cents: valor, total: ts.length, done, mins, client: data.clients.find((c) => c.id === p.client_id)?.name || '', semCliente: !p.client_id }
     })
   }, [data, front, auth])
 

@@ -10,6 +10,11 @@ export const FORMAS_RECEBIMENTO = ['Pix', 'Transferência', 'Boleto', 'Cartão',
 
 const soma = (lista) => (lista || []).reduce((a, x) => a + (Number(x.amount_cents) || 0), 0)
 
+// Recebimento "sem dinheiro": o cliente (que também é parceiro) abateu da comissão que você devia a ele.
+// Quita o projeto, mas não entra na conta, não vai para o caixa e não é dividido nas caixinhas.
+export const FORMA_ACERTO = 'Abatimento'
+export const ehAcerto = (r) => r?.method === FORMA_ACERTO
+
 // Mensalidade: amount_cents é o valor POR MÊS. Um ciclo é cobrado no dia do início, todo mês
 // (dia 29 a 31 vira 28 para existir em todos os meses), até ends_on se houver.
 // Datas no formato AAAA-MM-DD.
@@ -73,6 +78,9 @@ export function calcularProjeto(dados = {}) {
   const comissao = temParceiro ? comissaoTotal(parceiro, valorTotal, valorLiquido) : 0
   const comissaoPaga = temParceiro ? soma(pagamentos) : 0
   const abatido = temParceiro ? soma(abatimentos) : 0
+  // desconto de verdade na comissão aumenta o lucro; acerto (ligado a um recebimento sem dinheiro) é só outro jeito de pagar
+  const abatidoDesconto = temParceiro ? soma(abatimentos.filter((a) => !a.recebimento_id)) : 0
+  const acertos = soma(recebimentos.filter(ehAcerto))
   const saldoComissao = comissao - comissaoPaga - abatido
 
   const alertas = []
@@ -86,6 +94,9 @@ export function calcularProjeto(dados = {}) {
     taxaCartao,
     valorLiquido,
     recebido,
+    // quanto disso foi dinheiro na conta e quanto foi acerto sem dinheiro
+    recebidoDinheiro: recebido - acertos,
+    acertos,
     faltaReceber: Math.max(0, diferenca),
     excedenteRecebido: Math.max(0, -diferenca),
     temParceiro,
@@ -95,8 +106,8 @@ export function calcularProjeto(dados = {}) {
     // nunca fica negativa na tela: o que passou do saldo aparece em creditoComParceiro
     comissaoAPagar: Math.max(0, saldoComissao),
     creditoComParceiro: Math.max(0, -saldoComissao),
-    // sobra para a Zinkra: valor cheio − taxa do cartão − comissão (+ o que o parceiro devolveu em abatimento)
-    lucroPrevisto: valorLiquido - comissao + abatido,
+    // sobra para a Zinkra: valor cheio − taxa do cartão − comissão (+ o desconto que o parceiro deu na comissão)
+    lucroPrevisto: valorLiquido - comissao + abatidoDesconto,
     quitado: valorTotal > 0 && diferenca <= 0 && (!temParceiro || saldoComissao <= 0),
     alertas,
   }
@@ -187,67 +198,259 @@ export function resumoSaas({ produtos = [], assinaturas = [], recebimentos = [] 
   }
 }
 
-// FATURADO = tudo que a Zinkra já fechou até hoje, mesmo o que ainda falta receber:
-//   projetos no modelo novo: cada item de valor na data dele (mensalidade: uma vez por mês cobrado);
-//   contratos no modelo antigo: cada parcela já recebida ou vencida;
-//   SaaS: o que entrou nos recebimentos de cada produto.
-// RECEBIDO = o que já entrou no caixa. Nada é contado duas vezes: o mundo (w) já traz o modelo novo
-// no lugar das parcelas antigas do mesmo contrato (semDuplicidade) e o banco só vira recebimento uma vez.
-export function faturado(w, hoje = today()) {
-  const nomeCliente = (id) => (w.clients || []).find((c) => c.id === id)?.name || 'Sem cliente'
-  const projeto = (id) => (w.projects || []).find((p) => p.id === id)
-  const rotuloProjeto = (id) => { const p = projeto(id); return p ? `${nomeCliente(p.client_id)} · ${p.name}` : 'Projeto removido' }
-  const fat = []
-  const rec = []
-  const valor = (x) => Number(x.amount_cents) || 0
-  const fin = w.fin || {}
+// ------------------------------------------------------------------
+// LIVRO: cada venda, cada entrada e cada pagamento de comissão, com a data real. É a ÚNICA fonte dos números
+// de Faturado, Recebido, Comissão e Lucro. Nada é contado duas vezes: o mundo (w) já traz o modelo novo no
+// lugar das parcelas antigas do mesmo contrato, e o que não tem projeto fica de fora (aparece em aviso).
+// ------------------------------------------------------------------
 
-  for (const v of fin.valores || []) {
-    const origem = rotuloProjeto(v.project_id)
-    if (v.kind === 'mensalidade') datasDeCobranca(v, hoje).forEach((d) => fat.push({ origem, data: d, valor: valor(v) }))
-    else fat.push({ origem, data: v.on_date, valor: valorDoItem(v, hoje) })
+// Reparte `total` entre os pesos sem perder nem criar centavo (arredonda pelo acumulado).
+function repartir(total, pesos) {
+  const todos = pesos.reduce((a, p) => a + p, 0)
+  let acumulado = 0, dado = 0
+  return pesos.map((p) => {
+    acumulado += p
+    const ate = todos > 0 ? Math.round((acumulado * total) / todos) : 0
+    const parte = ate - dado
+    dado = ate
+    return parte
+  })
+}
+
+const porData = (a, b) => (a.data === b.data ? String(a.criado).localeCompare(String(b.criado)) : a.data.localeCompare(b.data))
+
+function livroDoProjeto(dados, hoje) {
+  const jaFoi = (d) => d <= hoje
+  const itens = []
+  const descontos = []
+  for (const v of dados.valores) {
+    const base = { criado: v.created_at || '', tipo: v.kind, descricao: v.description || TIPOS_VALOR[v.kind] || 'Valor', id: v.id }
+    const valor = Number(v.amount_cents) || 0
+    if (v.kind === 'mensalidade') { datasDeCobranca(v, hoje).forEach((data) => itens.push({ ...base, data, bruto: valor })); continue }
+    const data = v.on_date || hoje
+    if (jaFoi(data)) (v.kind === 'desconto' ? descontos : itens).push({ ...base, data, bruto: valor })
   }
-  for (const r of fin.recebimentos || []) rec.push({ origem: rotuloProjeto(r.project_id), data: r.received_on, valor: valor(r) })
+  itens.sort(porData)
+  itens.forEach((i) => { i.liquidoDeDesconto = i.bruto })
+  // desconto abate a venda mais recente até a data dele; o que sobrar, as outras
+  for (const d of [...descontos].sort(porData)) {
+    let resto = d.bruto
+    const ordem = [...itens.filter((i) => i.data <= d.data).reverse(), ...itens.filter((i) => i.data > d.data)]
+    for (const i of ordem) {
+      const tira = Math.min(resto, i.liquidoDeDesconto)
+      i.liquidoDeDesconto -= tira
+      resto -= tira
+      if (!resto) break
+    }
+  }
+  const total = itens.reduce((a, i) => a + i.liquidoDeDesconto, 0)
+  const taxaTotal = taxaDoCartao(dados.cartao, total)
+  const liquido = total - taxaTotal
+  const comissao = dados.parceiro ? comissaoTotal(dados.parceiro, total, liquido) : 0
+  const abatimentos = dados.parceiro ? dados.abatimentos.filter((a) => jaFoi(a.on_date || hoje)) : []
+  const comissaoDevida = Math.max(0, comissao - soma(abatimentos.filter((a) => !a.recebimento_id)))
+  const taxas = repartir(taxaTotal, itens.map((i) => i.liquidoDeDesconto))
+  itens.forEach((i, n) => { i.taxa = taxas[n]; i.aReceber = i.liquidoDeDesconto - i.taxa })
+  const previstas = repartir(comissaoDevida, itens.map((i) => i.aReceber))
+  itens.forEach((i, n) => { i.comissaoPrevista = previstas[n]; i.aberto = i.aReceber; i.alocacoes = [] })
 
-  // modelo antigo: sobram em w.receivables só as parcelas que NÃO foram trocadas pelo modelo novo
+  const entradas = dados.recebimentos
+    .map((r) => ({ id: r.id, data: r.received_on || hoje, criado: r.created_at || '', valor: Number(r.amount_cents) || 0, acerto: ehAcerto(r), descricao: r.notes || r.method || 'Recebimento' }))
+    .filter((r) => jaFoi(r.data))
+    .sort(porData)
+  // cada entrada paga as vendas da mais antiga para a mais nova; a comissão devida acompanha o que entrou
+  let acumulado = 0, atribuida = 0, k = 0
+  for (const e of entradas) {
+    let resto = e.valor
+    e.alocacoes = []
+    while (resto > 0 && k < itens.length) {
+      const tira = Math.min(resto, itens[k].aberto)
+      if (tira > 0) {
+        itens[k].aberto -= tira
+        itens[k].alocacoes.push({ entrada: e, valor: tira })
+        e.alocacoes.push({ itemData: itens[k].data, valor: tira })
+        resto -= tira
+      }
+      if (!itens[k].aberto) k += 1
+    }
+    e.excesso = resto
+    acumulado += e.valor
+    const ateAqui = liquido > 0 ? Math.round((Math.min(acumulado, liquido) * comissaoDevida) / liquido) : 0
+    e.comissao = ateAqui - atribuida
+    atribuida = ateAqui
+  }
+  const pagamentos = (dados.parceiro ? dados.pagamentos : [])
+    .map((p) => ({ id: p.id, data: p.paid_on || hoje, criado: p.created_at || '', valor: Number(p.amount_cents) || 0, descricao: p.notes || 'Pagamento de comissão' }))
+    .filter((p) => jaFoi(p.data))
+  // o que já foi pago (em dinheiro ou por acerto) cobre a comissão das entradas mais antigas primeiro
+  let coberto = pagamentos.reduce((a, p) => a + p.valor, 0) + soma(abatimentos.filter((a) => a.recebimento_id))
+  for (const e of entradas) {
+    const usa = Math.min(coberto, e.comissao)
+    e.comissaoPendente = e.comissao - usa
+    coberto -= usa
+  }
+  return { itens, descontos, entradas, pagamentos, parceiro: dados.parceiro?.partner_name?.trim() || '' }
+}
+
+export function livro(w, hoje = today()) {
+  const nomeCliente = (id) => (w.clients || []).find((c) => c.id === id)?.name?.trim() || 'Sem cliente'
+  const fin = w.fin || {}
+  const vendas = [], descontos = [], entradas = [], pagamentos = []
+
+  // só projeto que existe (arquivado não soma)
+  const comLancamento = new Set([...(fin.valores || []), ...(fin.recebimentos || []), ...(fin.pagamentos || [])].map((r) => r.project_id))
+  for (const p of (w.projects || []).filter((x) => comLancamento.has(x.id))) {
+    const origem = `${nomeCliente(p.client_id)} · ${p.name}`
+    const l = livroDoProjeto(dadosDoProjeto(fin, p.id), hoje)
+    // as alocações apontam para os mesmos objetos de entrada: por isso marca sem copiar
+    const marca = (lista) => lista.map((x) => Object.assign(x, { origem, projectId: p.id, parceiro: l.parceiro }))
+    vendas.push(...marca(l.itens))
+    descontos.push(...marca(l.descontos))
+    entradas.push(...marca(l.entradas))
+    pagamentos.push(...marca(l.pagamentos))
+  }
+
+  // vendas fora de comanda: parcelas do modelo antigo (só as ligadas a projeto) e o SaaS
+  const avulsa = (origem, data, valor, recebidoEm, descricao, tipo, id) => {
+    const venda = { id, data, bruto: valor, liquidoDeDesconto: valor, taxa: 0, comissaoPrevista: 0, aReceber: valor, aberto: valor, alocacoes: [], origem, projectId: null, descricao, tipo, parceiro: '' }
+    vendas.push(venda)
+    if (!recebidoEm || recebidoEm > hoje) return
+    const e = { id, data: recebidoEm, valor, acerto: false, excesso: 0, comissao: 0, comissaoPendente: 0, alocacoes: [{ itemData: data, valor }], origem, projectId: null, descricao, parceiro: '' }
+    venda.aberto = 0
+    venda.alocacoes = [{ entrada: e, valor }]
+    entradas.push(e)
+  }
   for (const r of w.receivables || []) {
     if (/^(proj|saas)-rec-/.test(String(r.id))) continue
     const contrato = (w.contracts || []).find((c) => c.id === r.contract_id)
     const cliente = nomeCliente(r.client_id || contrato?.client_id)
-    const origem = contrato?.title ? `${cliente} · ${contrato.title}` : cliente
     const data = r.received_on || r.due_on
     if (!data || data > hoje) continue
-    fat.push({ origem, data, valor: valor(r) })
-    if (r.received_on) rec.push({ origem, data: r.received_on, valor: valor(r) })
+    avulsa(contrato?.title ? `${cliente} · ${contrato.title}` : cliente, data, Number(r.amount_cents) || 0, r.received_on, r.description || 'Parcela', 'parcela', r.id)
   }
-
   const nomeProduto = (id) => (w.saas?.produtos || []).find((p) => p.id === id)?.name || 'produto'
   for (const r of w.saas?.recebimentos || []) {
-    const origem = `SaaS · ${nomeProduto(r.produto_id)}`
-    fat.push({ origem, data: r.received_on, valor: valor(r) })
-    rec.push({ origem, data: r.received_on, valor: valor(r) })
+    if (!r.received_on || r.received_on > hoje) continue
+    avulsa(`SaaS · ${nomeProduto(r.produto_id)}`, r.received_on, Number(r.amount_cents) || 0, r.received_on, r.notes || 'Mensalidade do SaaS', 'saas', r.id)
+  }
+  return { vendas, descontos, entradas, pagamentos }
+}
+
+// RESULTADO de um período [de, ate] (de = null: desde o começo). Definições (as mesmas do "?" na tela):
+//   faturado  = valor fechado no período (desconto abate na data dele);
+//   recebido  = dinheiro que caiu na conta no período, já sem a taxa do cartão;
+//   comissao  = o que foi pago a parceiros no período + o que ainda se deve sobre o que entrou no período;
+//   lucro     = recebido − comissao;
+//   lucroPrevisto = faturado − taxa do cartão − comissão dessas vendas (quando tudo for recebido);
+//   margem    = lucro ÷ faturado, em % (null quando não há faturado ou o dinheiro veio de vendas antigas).
+// `diferenca` explica, parcela por parcela, por que o recebido não é igual ao faturado:
+//   recebido = faturado − ajusteDesconto − taxa − aindaNaoCaiu − acertos − caiuForaDoPeriodo
+//              + deVendasDeFora + acimaDoCombinado
+export function resultado(w, { de = null, ate = null, hoje = today(), base = null } = {}) {
+  const fim = ate && ate < hoje ? ate : hoje
+  const l = base || livro(w, hoje)
+  const no = (d) => (!de || d >= de) && d <= fim
+  const total = (lista, f) => lista.reduce((a, x) => a + f(x), 0)
+
+  const vendas = l.vendas.filter((x) => no(x.data))
+  const descontos = l.descontos.filter((x) => no(x.data))
+  const entradas = l.entradas.filter((x) => no(x.data))
+  const pagos = l.pagamentos.filter((x) => no(x.data))
+  const dinheiro = entradas.filter((e) => !e.acerto)
+
+  const faturadoNoPeriodo = total(vendas, (v) => v.bruto) - total(descontos, (d) => d.bruto)
+  const taxa = total(vendas, (v) => v.taxa)
+  const recebido = total(dinheiro, (e) => e.valor)
+  const comissaoPaga = total(pagos, (p) => p.valor)
+  const comissaoAPagar = total(entradas, (e) => e.comissaoPendente)
+  const comissao = comissaoPaga + comissaoAPagar
+  const lucro = recebido - comissao
+  const lucroPrevisto = faturadoNoPeriodo - taxa - total(vendas, (v) => v.comissaoPrevista)
+  const margem = faturadoNoPeriodo > 0 && lucro <= faturadoNoPeriodo ? Math.round((lucro * 1000) / faturadoNoPeriodo) / 10 : null
+
+  const alocadas = vendas.flatMap((v) => v.alocacoes)
+  const diferenca = {
+    ajusteDesconto: faturadoNoPeriodo - total(vendas, (v) => v.liquidoDeDesconto),
+    taxa,
+    aindaNaoCaiu: total(vendas, (v) => v.aberto),
+    acertos: total(alocadas.filter((a) => a.entrada.acerto), (a) => a.valor),
+    caiuForaDoPeriodo: total(alocadas.filter((a) => !a.entrada.acerto && !no(a.entrada.data)), (a) => a.valor),
+    deVendasDeFora: total(dinheiro.flatMap((e) => e.alocacoes.filter((a) => !no(a.itemData))), (a) => a.valor),
+    acimaDoCombinado: total(dinheiro, (e) => e.excesso),
   }
 
-  const ate = (l) => l.data && l.data <= hoje
-  const feitosFat = fat.filter(ate)
-  const feitosRec = rec.filter(ate)
+  const parceiros = new Map()
+  const doParceiro = (nome) => {
+    if (!parceiros.has(nome)) parceiros.set(nome, { nome, paga: 0, aPagar: 0 })
+    return parceiros.get(nome)
+  }
+  pagos.forEach((p) => { doParceiro(p.parceiro || 'parceiro').paga += p.valor })
+  entradas.filter((e) => e.comissaoPendente > 0).forEach((e) => { doParceiro(e.parceiro || 'parceiro').aPagar += e.comissaoPendente })
+
   const origens = new Map()
-  feitosFat.forEach((l) => origens.set(l.origem, { origem: l.origem, faturado: (origens.get(l.origem)?.faturado || 0) + l.valor, recebido: origens.get(l.origem)?.recebido || 0 }))
-  feitosRec.forEach((l) => {
-    const o = origens.get(l.origem) || { origem: l.origem, faturado: 0, recebido: 0 }
-    origens.set(l.origem, { ...o, recebido: o.recebido + l.valor })
-  })
-  const total = soma(feitosFat.map((l) => ({ amount_cents: l.valor })))
-  const recebido = soma(feitosRec.map((l) => ({ amount_cents: l.valor })))
-  // taxa do cartão: foi faturado o valor cheio, mas esta parte nunca vai cair na conta (é custo, não é saldo a receber)
-  const taxasCartao = (w.carteira?.linhas || []).reduce((a, l) => a + (l.fin?.taxaCartao || 0), 0)
+  const grupo = (x) => {
+    if (!origens.has(x.origem)) origens.set(x.origem, { origem: x.origem, projectId: x.projectId, faturado: 0, recebido: 0, comissao: 0, lucro: 0, aberto: 0, taxa: 0 })
+    return origens.get(x.origem)
+  }
+  vendas.forEach((v) => { const g = grupo(v); g.faturado += v.bruto; g.aberto += v.aberto; g.taxa += v.taxa })
+  descontos.forEach((d) => { grupo(d).faturado -= d.bruto })
+  dinheiro.forEach((e) => { grupo(e).recebido += e.valor })
+  pagos.forEach((p) => { grupo(p).comissao += p.valor })
+  entradas.forEach((e) => { if (e.comissaoPendente) grupo(e).comissao += e.comissaoPendente })
+  origens.forEach((g) => { g.lucro = g.recebido - g.comissao })
+
+  const recentes = (a, b) => b.data.localeCompare(a.data)
+  const linha = (x, valor, extra = {}) => ({ data: x.data, origem: x.origem, projectId: x.projectId, descricao: x.descricao, valor, ...extra })
   return {
-    total,
-    recebido,
-    taxasCartao,
-    falta: Math.max(0, total - taxasCartao - recebido),
-    lancamentos: feitosFat.map((l) => ({ amount_cents: l.valor, received_on: l.data })),
-    porOrigem: [...origens.values()].sort((a, b) => b.faturado - a.faturado),
+    de, ate: fim, faturado: faturadoNoPeriodo, taxa, recebido, comissao, comissaoPaga, comissaoAPagar, lucro, lucroPrevisto, margem, diferenca,
+    parceiros: [...parceiros.values()],
+    porOrigem: [...origens.values()].sort((a, b) => b.faturado - a.faturado || b.recebido - a.recebido),
+    linhas: {
+      faturado: [...vendas.map((v) => linha(v, v.bruto)), ...descontos.map((d) => linha(d, -d.bruto))].sort(recentes),
+      recebido: dinheiro.map((e) => linha(e, e.valor)).sort(recentes),
+      comissao: [
+        ...pagos.map((p) => linha(p, p.valor, { situacao: 'paga', parceiro: p.parceiro })),
+        ...entradas.filter((e) => e.comissaoPendente > 0).map((e) => linha(e, e.comissaoPendente, { situacao: 'a pagar', parceiro: e.parceiro })),
+      ].sort(recentes),
+    },
+  }
+}
+
+// Visão por origem no formato simples (usada em metas e conferências): tudo até hoje.
+export function faturado(w, hoje = today()) {
+  const base = livro(w, hoje)
+  const r = resultado(w, { hoje, base })
+  const lancamentos = [
+    ...base.vendas.map((v) => ({ amount_cents: v.bruto, received_on: v.data })),
+    ...base.descontos.map((d) => ({ amount_cents: -d.bruto, received_on: d.data })),
+  ]
+  return {
+    total: r.faturado,
+    recebido: r.recebido,
+    taxasCartao: r.taxa,
+    // somado venda a venda: o que passou em um projeto não esconde o que falta em outro
+    falta: r.diferenca.aindaNaoCaiu,
+    lancamentos,
+    porOrigem: r.porOrigem.map((o) => ({ origem: o.origem, faturado: o.faturado, recebido: o.recebido })),
+  }
+}
+
+// Janelas da Visão geral (todas terminam hoje) e o período anterior do mesmo tamanho.
+export function periodoDaJanela(id, hoje = today()) {
+  const j = JANELAS_FATURAMENTO.find((x) => x.id === id)
+  if (!j) return { id: 'tudo', rotulo: 'Tudo', legenda: 'desde o começo', de: null, ate: hoje, anterior: null }
+  const de = addDays(hoje, -(j.dias - 1))
+  const ate = addDays(de, -1)
+  return { ...j, de, ate: hoje, anterior: { de: addDays(ate, -(j.dias - 1)), ate } }
+}
+
+export function resultadoDaJanela(w, id, hoje = today()) {
+  const periodo = periodoDaJanela(id, hoje)
+  const base = livro(w, hoje)
+  return {
+    periodo,
+    atual: resultado(w, { de: periodo.de, ate: periodo.ate, hoje, base }),
+    anterior: periodo.anterior ? resultado(w, { ...periodo.anterior, hoje, base }) : null,
   }
 }
 
@@ -260,7 +463,7 @@ export const JANELAS_FATURAMENTO = [
   { id: 'mes', rotulo: 'Mês', dias: 30, legenda: 'últimos 30 dias' },
   { id: 'tri', rotulo: '3 meses', dias: 90, legenda: 'últimos 90 dias' },
   { id: 'sem', rotulo: '6 meses', dias: 180, legenda: 'últimos 180 dias' },
-  { id: 'ano', rotulo: '1 ano', dias: 365, legenda: 'últimos 365 dias' },
+  { id: 'ano', rotulo: 'Ano', dias: 365, legenda: 'últimos 365 dias' },
 ]
 
 // recebidos: linhas com amount_cents e received_on (só entram as já recebidas, até hoje)
@@ -341,6 +544,27 @@ export function separarSemProjeto(receivables = [], projects = []) {
   return { vinculadas, semProjeto }
 }
 
+// Todo valor precisa de projeto E de cliente. Projeto arquivado some das contas; projeto sem cliente sai dos
+// totais e vira aviso ("ligar a um cliente").
+export function separarFinanceiro(fin = {}, projects = []) {
+  const validos = new Set(projects.filter((p) => p.client_id).map((p) => p.id))
+  const limpo = Object.fromEntries(Object.entries(fin).map(([k, lista]) => [k, Array.isArray(lista) ? lista.filter((r) => validos.has(r.project_id)) : lista]))
+  const semCliente = projects.filter((p) => !p.client_id).map((p) => {
+    const d = dadosDoProjeto(fin, p.id)
+    return { projeto: p, valor: calcularProjeto(d).valorTotal, recebido: soma(d.recebimentos), lancamentos: d.valores.length + d.recebimentos.length + d.pagamentos.length }
+  }).filter((x) => x.lancamentos > 0)
+  return { fin: limpo, semCliente }
+}
+
+// Comissão lançada em Contas a pagar, sem ligação com um projeto: contaria duas vezes com a comissão do projeto.
+export const ehComissao = (p) => p.category === 'Comissões' || /comiss/i.test(p.description || '')
+export function separarComissoesSoltas(payables = [], commissions = [], projects = []) {
+  const contratos = new Set(projects.map((p) => p.contract_id).filter(Boolean))
+  const ligada = (p) => Boolean(p.commission_id) && contratos.has(commissions.find((c) => c.id === p.commission_id)?.contract_id)
+  const soltas = payables.filter((p) => ehComissao(p) && !ligada(p))
+  return { payables: payables.filter((p) => !soltas.includes(p)), soltas }
+}
+
 // Para o fluxo de caixa e o painel: evita contar duas vezes o mesmo dinheiro.
 // Projeto no modelo novo SUBSTITUI as parcelas do contrato dele em "Contas a receber"
 // e as contas a pagar geradas pelas comissões desse contrato.
@@ -415,9 +639,11 @@ export function resumoDoCliente(w, clienteId, hoje = today()) {
 export function comissoesPorParceiro(w) {
   const nome = (s) => String(s || '').trim().toLowerCase()
   const porProjeto = new Map((w.carteira?.linhas || []).map((l) => [l.projeto.id, l]))
+  const idDoNome = new Map((w.fin?.parceiros || []).filter((c) => c.partner_id).map((c) => [nome(c.partner_name), c.partner_id]))
   const linhas = (w.fin?.parceiros || []).map((c) => {
     const l = porProjeto.get(c.project_id)
-    return l ? { parceiroId: c.partner_id || null, nome: c.partner_name, chave: c.partner_id || 'n:' + nome(c.partner_name), projeto: l.projeto, fin: l.fin } : null
+    const id = c.partner_id || idDoNome.get(nome(c.partner_name)) || null
+    return l ? { parceiroId: id, nome: String(c.partner_name || '').trim(), chave: id || 'n:' + nome(c.partner_name), projeto: l.projeto, fin: l.fin } : null
   }).filter(Boolean)
   const mapa = new Map()
   for (const x of linhas) {

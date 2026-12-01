@@ -4,11 +4,12 @@ import { useMeta } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useWorld, cashSummary, monthlyFlow, proposalTotal } from '../lib/world'
 import { buildInsights, prospectFunnel } from '../lib/insights'
-import { brl0, today, addDays, startOfMonth, endOfMonth, startOfWeek, MONTHS, dm, daysSince, monthLabel, inRange, pct, hoursLabel, localDay } from '../lib/format'
+import { brl0, today, addDays, startOfMonth, endOfMonth, startOfWeek, MONTHS, dm, daysSince, monthLabel, inRange, hoursLabel, localDay } from '../lib/format'
 import { PageHead, Kpi, Card, Seg, Loading, ErrorBox, Badge } from '../components/ui'
 import { GroupedBars, Funnel, StackBar } from '../components/charts'
 import { InsightList } from '../components/Insights'
-import FaturamentoHero from '../components/FaturamentoHero'
+import Cascata from '../components/Cascata'
+import AvisoFora from '../components/AvisoFora'
 import CaixinhasResumo from '../components/CaixinhasResumo'
 import { PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS, FRONT_COLORS } from '../lib/constants'
 
@@ -35,12 +36,11 @@ export default function Dashboard() {
   const calc = useMemo(() => {
     if (!w) return null
     const t = today()
-    const [from, to, prev] = rangeFor(period)
+    const [from, to] = rangeFor(period)
     const cs = cashSummary(w, t)
     const goal = w.settings.goals?.monthly_revenue_cents || 0
     const flow = monthlyFlow(w, 6, 0, t)
     const funnel = prospectFunnel(w, from, to)
-    const prevMonthRev = prev ? w.receivables.filter((r) => r.received_on && inRange(r.received_on, prev[0], prev[1])).reduce((a, r) => a + r.amount_cents, 0) : 0
     const projects = w.projects.filter((p) => OPEN.has(p.stage)).sort((a, b) => (a.due_on || '9') < (b.due_on || '9') ? -1 : 1)
     const people = auth.members.map((m) => {
       const mine = w.tasks.filter((x) => x.owner_id === m.id)
@@ -67,14 +67,13 @@ export default function Dashboard() {
     const recurringClients = new Set(w.contracts.filter((c) => c.kind === 'recurring' && c.active).map((c) => c.client_id)).size
     const ctx = { uid: auth.uid, isDirector: auth.isDirector, canSee: auth.canSee, memberName: auth.memberName }
     const insights = buildInsights(w, ctx)
-    return { t, from, to, cs, goal, flow, funnel, prevMonthRev, projects, people, created, doneP, openProps, propsTotal, byFront, totalMin, recurringClients, insights }
+    return { t, from, to, cs, goal, flow, funnel, projects, people, created, doneP, openProps, propsTotal, byFront, totalMin, recurringClients, insights }
   }, [w, period, auth])
 
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>
   if (loading || !calc) return <Loading page rows={6} />
   const c = calc
   const now = new Date()
-  const revDelta = c.prevMonthRev ? Math.round(((c.cs.received - c.prevMonthRev) / c.prevMonthRev) * 100) : null
   const maxFunnelDrop = (() => {
     let worst = null
     c.funnel.forEach((s, i) => {
@@ -87,16 +86,13 @@ export default function Dashboard() {
 
   return (
     <div className="page">
-      <PageHead title="Visão geral da Zinkra" sub={`${MONTHS[now.getMonth()]} de ${now.getFullYear()} · atualizado agora`}>
-        <Seg value={period} onChange={setPeriod} options={[['week', 'Semana'], ['month', 'Mês'], ['quarter', 'Trimestre']]} />
-      </PageHead>
+      <PageHead title="Visão geral da Zinkra" sub={`${MONTHS[now.getMonth()]} de ${now.getFullYear()} · atualizado agora`} />
 
-      {auth.canSee('financeiro') ? <FaturamentoHero w={w} /> : null}
+      {auth.canSee('financeiro') ? <Cascata w={w} /> : null}
+      {auth.canSee('financeiro') ? <AvisoFora w={w} podeEditar={auth.canEdit('financeiro')} /> : null}
       {auth.canSee('financeiro') ? <CaixinhasResumo w={w} /> : null}
 
       <section aria-label="Dinheiro" className="grid-kpi">
-        <Kpi label="Recebido no mês" value={brl0(c.cs.received)} bar={c.goal ? pct(c.cs.received, c.goal) : undefined}
-          hint={c.goal ? `${pct(c.cs.received, c.goal)}% da meta de ${brl0(c.goal)}` : 'Defina a meta em Configurações'} />
         <Kpi label="Recorrente mensal" value={brl0(c.cs.mrr)} hint={`${c.recurringClients} cliente(s) com plano mensal`} />
         <Kpi label="A receber em 30 dias" value={brl0(c.cs.recv30)}
           hint={c.cs.overdueR.length ? `${c.cs.overdueR.length} vencida(s) · ${brl0(c.cs.overdueR.reduce((a, r) => a + r.amount_cents, 0))}` : 'Nada vencido'}
@@ -104,13 +100,17 @@ export default function Dashboard() {
         <Kpi label="A pagar em 30 dias" value={brl0(c.cs.pay30)}
           hint={c.cs.payWeek.length ? `${c.cs.payWeek.length} vence(m) esta semana` : 'Nada nesta semana'} hintClass={c.cs.payWeek.length ? 'warn lbl' : 'lbl'} />
         <Kpi label="Saldo projetado 30 dias" value={brl0(c.cs.projected)} accent={c.cs.projected >= 0} danger={c.cs.projected < 0}
-          hint={revDelta !== null ? `${revDelta >= 0 ? '+' : ''}${revDelta}% de recebimento vs mês anterior` : 'caixa + receber − pagar'}
-          hintClass={revDelta === null ? 'lbl' : revDelta >= 0 ? 'up' : 'dn'} />
+          hint="caixa + receber − pagar" />
         {c.cs.projRecv || c.cs.projComm ? <>
           <Kpi label="A receber dos projetos" value={brl0(c.cs.projRecv)} hint={`${w.carteira.linhas.filter((l) => l.fin.faltaReceber > 0).length} projeto(s) com saldo`} />
           <Kpi label="Comissões a pagar" value={brl0(c.cs.projComm)} hint="parceiros dos projetos, já descontados abatimentos" />
         </> : null}
       </section>
+
+      <div className="cas-topo">
+        <span className="lbl">Período da prospecção, das tarefas e das horas</span>
+        <Seg value={period} onChange={setPeriod} options={[['week', 'Semana'], ['month', 'Mês'], ['quarter', 'Trimestre']]} />
+      </div>
 
       <section className="grid-2">
         <Card pad title={<h2>Entradas e saídas · 6 meses</h2>} action={<div className="legend"><span><i style={{ background: 'var(--green)' }} />Entradas</span><span><i style={{ background: '#4A524E' }} />Saídas</span></div>}>

@@ -5,10 +5,11 @@ import { Icon } from '../lib/icons'
 import { useAuth, ROLES } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 import { useData, insert, notify } from '../lib/data'
-import { today, addDays, minutesLabel, isoDate } from '../lib/format'
+import { today, addDays, minutesLabel, isoDate, erroDaData } from '../lib/format'
+import { ehComissao } from '../lib/financeiro'
 import { stopTimer, defaultLeadStage } from '../lib/automations'
 import { prefetchWorld } from '../lib/world'
-import { Modal, Field, Select, MoneyInput, AsyncButton, Loading } from './ui'
+import { Modal, Field, Select, MoneyInput, DataReal, AsyncButton, Loading } from './ui'
 import { FRONTS, PRIORITIES, RECURRENCE, MEETING_TYPES, IDEA_TYPES } from '../lib/constants'
 
 const ErpCtx = createContext(null)
@@ -48,6 +49,7 @@ const NAV = [
     ['pagar', 'Contas a pagar', '/erp/financeiro/pagar', 'down', 'financeiro', 'pay'],
     ['receber', 'Contas a receber', '/erp/financeiro/receber', 'up', 'financeiro', 'recv'],
     ['fluxo', 'Fluxo de caixa', '/erp/financeiro/fluxo', 'trend', 'financeiro'],
+    ['datas', 'Revisar datas', '/erp/financeiro/datas', 'cal', 'financeiro'],
     ['saas', 'Financeiro SaaS', '/erp/financeiro/saas', 'spark', 'financeiro'],
     ['caixinhas', 'Caixinhas', '/erp/financeiro/caixinhas', 'money', 'financeiro'],
     ['compras', 'Compras', '/erp/financeiro/compras', 'bulb', 'financeiro'],
@@ -420,12 +422,15 @@ export function QuickMeeting({ defaults = {}, onClose, onSaved }) {
 
 export function QuickExpense({ defaults = {}, onClose, onSaved }) {
   const { data: cats } = useData(async () => (await supabase.from('categories').select('name').order('sort')).data || [], ['categories'])
-  const [f, setF] = useState({ description: '', amount_cents: 0, due_on: today(), supplier: '', category: 'Ferramentas e assinaturas', front: 'interno', recurrence: 'once', link: '', paid: false, ...defaults })
+  const [f, setF] = useState({ description: '', amount_cents: 0, due_on: '', supplier: '', category: 'Ferramentas e assinaturas', front: 'interno', recurrence: 'once', link: '', paid: false, paid_date: '', ...defaults })
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }))
   const save = async () => {
     if (!f.description.trim() || !f.amount_cents) return notify('Informe descrição e valor.', 'err')
-    const { paid, ...rest } = f
-    const r = await insert('payables', { ...rest, paid_on: paid ? today() : null, method: paid ? 'Pix' : null })
+    if (ehComissao(f)) return notify('Comissão de parceiro é lançada na aba Financeiro do projeto, para não contar duas vezes.', 'err')
+    const e = erroDaData(f.due_on, { futuro: true }) || (f.paid ? erroDaData(f.paid_date) : '')
+    if (e) return notify(e, 'err')
+    const { paid, paid_date, ...rest } = f
+    const r = await insert('payables', { ...rest, paid_on: paid ? paid_date : null, method: paid ? 'Pix' : null })
     notify(f.recurrence !== 'once' ? 'Despesa recorrente criada. As próximas se lançam sozinhas.' : 'Despesa lançada.', 'ok')
     onSaved?.(r); onClose()
   }
@@ -434,7 +439,7 @@ export function QuickExpense({ defaults = {}, onClose, onSaved }) {
       <Field label="Descrição"><input className="in" autoFocus value={f.description} onChange={(e) => set('description')(e.target.value)} placeholder="Ex.: Figma Professional" /></Field>
       <div className="fields">
         <Field label="Valor (R$)"><MoneyInput value={f.amount_cents} onChange={set('amount_cents')} /></Field>
-        <Field label="Vencimento"><input type="date" className="in" value={f.due_on} onChange={(e) => set('due_on')(e.target.value)} /></Field>
+        <DataReal label="Vencimento" futuro value={f.due_on} onChange={set('due_on')} />
         <Field label="Fornecedor"><input className="in" value={f.supplier} onChange={(e) => set('supplier')(e.target.value)} /></Field>
         <Field label="Categoria"><Select value={f.category} onChange={set('category')} options={(cats || []).map((c) => c.name)} /></Field>
         <Field label="Frente"><Select value={f.front} onChange={set('front')} options={FRONTS} /></Field>
@@ -442,6 +447,7 @@ export function QuickExpense({ defaults = {}, onClose, onSaved }) {
       </div>
       <Field label="Link do boleto ou comprovante"><input className="in" value={f.link} onChange={(e) => set('link')(e.target.value)} placeholder="https://drive.google.com/…" /></Field>
       <label className="check"><input type="checkbox" checked={f.paid} onChange={(e) => set('paid')(e.target.checked)} />Já foi paga</label>
+      {f.paid ? <DataReal label="Paga em" value={f.paid_date} onChange={set('paid_date')} /> : null}
     </Modal>
   )
 }

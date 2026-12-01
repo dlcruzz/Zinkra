@@ -372,7 +372,6 @@ export function buildBriefing(w, ctx, insights) {
 
 // ---------------- Prioridade de tarefas ("o que fazer agora") ----------------
 export function rankTasks(tasks, w) {
-  const t = today()
   const pr = { urgente: 40, alta: 25, normal: 10, baixa: 0 }
   return [...tasks].map((x) => {
     let s = pr[x.priority] || 0

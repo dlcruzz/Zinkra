@@ -4,8 +4,8 @@ import { useMeta, useErp } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, insert, update, archive, notify, rpc } from '../lib/data'
 import { createInstallments, createProjectFromTemplate, getPipelines } from '../lib/automations'
-import { brl0, dm, dmy, today, daysSince, waLink, igLink, igHandle, localDay, relDay } from '../lib/format'
-import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, MoneyInput, AsyncButton, Empty, useConfirm } from '../components/ui'
+import { brl0, dm, dmy, today, daysSince, waLink, igLink, igHandle, localDay, relDay, erroDaData } from '../lib/format'
+import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, MoneyInput, DataReal, AsyncButton, Empty, useConfirm } from '../components/ui'
 import { CLIENT_STATUS, PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS, MEETING_TYPES } from '../lib/constants'
 import { Icon } from '../lib/icons'
 import { useWorld } from '../lib/world'
@@ -321,7 +321,7 @@ export function NewProject({ client, onClose, onSaved }) {
     clients: client ? [] : await fetchRows('clients', { order: 'name', ascending: true }),
     partners: comFin ? await carregarParceiros() : [],
   }), ['project_templates', 'partners'])
-  const [f, setF] = useState({ name: '', template: '', client_id: client?.id || '', value_cents: 0, starts_on: today(), due_on: '', owner_id: auth.uid })
+  const [f, setF] = useState({ name: '', template: '', client_id: client?.id || '', value_cents: 0, starts_on: today(), sold_on: '', due_on: '', owner_id: auth.uid })
   const [cartao, setCartao] = useState({ ...CARTAO_VAZIO })
   const [comissao, setComissao] = useState({ ...COMISSAO_VAZIA })
   const [erro, setErro] = useState('')
@@ -333,7 +333,7 @@ export function NewProject({ client, onClose, onSaved }) {
       if (!f.client_id) { setErro('Escolha o cliente do projeto. Todo projeto precisa estar ligado a um cliente.'); return }
       const c = comFin && f.value_cents > 0 ? cartaoParaBanco(cartao, f.value_cents) : { linha: null, erro: '' }
       const m = comFin ? comissaoParaBanco(comissao) : { linha: null, erro: '' }
-      const e = c.erro || m.erro
+      const e = (comFin && f.value_cents > 0 ? erroDaData(f.sold_on, { futuro: true }) && 'Informe a data da venda.' : '') || c.erro || m.erro
       setErro(e)
       if (e) return
       const tpl = data?.templates.find((x) => x.id === f.template)
@@ -345,7 +345,7 @@ export function NewProject({ client, onClose, onSaved }) {
       if (comFin && f.value_cents > 0) {
         try {
           const comandaId = await comandaDoProjeto(p)
-          await insert('project_valores', { project_id: p.id, kind: 'base', description: 'Valor combinado', amount_cents: f.value_cents, on_date: f.starts_on || today(), ...(comandaId ? { comanda_id: comandaId } : {}) })
+          await insert('project_valores', { project_id: p.id, kind: 'base', description: 'Valor combinado', amount_cents: f.value_cents, on_date: f.sold_on, ...(comandaId ? { comanda_id: comandaId } : {}) })
           if (c.linha) await gravarCartao(p.id, c.linha, null)
           if (m.linha) await gravarComissao(p.id, m.linha, null, data?.partners || [])
         } catch (err) {
@@ -366,6 +366,7 @@ export function NewProject({ client, onClose, onSaved }) {
         </div>
         {comFin && f.value_cents > 0 ? (
           <>
+            <DataReal label="Data da venda (quando o cliente fechou)" futuro value={f.sold_on} onChange={(v) => setF({ ...f, sold_on: v })} />
             <h3 className="lbl" style={{ margin: 0 }}>Como o cliente vai pagar</h3>
             <CartaoCampos value={cartao} onChange={setCartao} total={f.value_cents} />
             <ComissaoCampos value={comissao} onChange={setComissao} partners={data?.partners || []} total={f.value_cents} liquido={liquido} />

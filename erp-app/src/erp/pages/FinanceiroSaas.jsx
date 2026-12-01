@@ -2,9 +2,9 @@ import React, { useMemo, useState } from 'react'
 import { useMeta } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, insert, update, remove, notify } from '../lib/data'
-import { brl, dmy, today } from '../lib/format'
+import { brl, dmy, today, erroDaData } from '../lib/format'
 import { resumoSaas, validarValor } from '../lib/financeiro'
-import { PageHead, Kpi, Card, Loading, ErrorBox, Modal, Field, Select, MoneyInput, AsyncButton, Badge, Empty, useConfirm } from '../components/ui'
+import { PageHead, Kpi, Card, Loading, ErrorBox, Modal, Field, Select, MoneyInput, DataReal, AsyncButton, Badge, Empty, useConfirm } from '../components/ui'
 import { Icon } from '../lib/icons'
 
 const TABELAS = ['saas_produtos', 'saas_assinaturas', 'saas_recebimentos']
@@ -202,7 +202,7 @@ function AssinaturaModal({ editar, produtos, onClose }) {
 function RecebimentoModal({ assinatura, produtos, assinaturas, onClose }) {
   const [f, setF] = useState({
     produto: assinatura?.produto_id || produtos[0]?.id, assinatura: assinatura?.id || '', valor: assinatura?.amount_cents || 0,
-    data: today(), obs: '',
+    data: '', obs: '',
   })
   const [erro, setErro] = useState('')
   const doProduto = assinaturas.filter((a) => a.produto_id === f.produto)
@@ -211,7 +211,7 @@ function RecebimentoModal({ assinatura, produtos, assinaturas, onClose }) {
     setF((x) => ({ ...x, assinatura: id || '', valor: a ? a.amount_cents : x.valor }))
   }
   const salvar = async () => {
-    const e = validarValor(f.valor) || (!f.data ? 'Informe a data.' : '')
+    const e = validarValor(f.valor) || erroDaData(f.data)
     setErro(e)
     if (e) return
     await insert('saas_recebimentos', { produto_id: f.produto, assinatura_id: f.assinatura || null, amount_cents: f.valor, received_on: f.data, notes: f.obs.trim() || null })
@@ -227,7 +227,7 @@ function RecebimentoModal({ assinatura, produtos, assinaturas, onClose }) {
             options={doProduto.map((a) => [a.id, `${a.customer || 'sem nome'} · ${brl(a.amount_cents)}/mês`])} />
         </Field>
         <Field label="Valor"><MoneyInput value={f.valor} onChange={(v) => setF({ ...f, valor: v })} autoFocus /></Field>
-        <Field label="Data"><input type="date" className="in" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></Field>
+        <DataReal label="Dia em que caiu" value={f.data} onChange={(v) => setF({ ...f, data: v })} />
         <Field label="Observação"><input className="in" placeholder="Ex.: mensalidade de novembro" value={f.obs} onChange={(e) => setF({ ...f, obs: e.target.value })} /></Field>
         {erro ? <div className="note r">{erro}</div> : null}
       </div>

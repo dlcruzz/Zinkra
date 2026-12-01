@@ -3,8 +3,9 @@ import { useMeta, useErp } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, update, archive, notify } from '../lib/data'
 import { markPaid } from '../lib/automations'
-import { brl, brl0, dm, today, addDays, startOfMonth, endOfMonth, addMonths, MONTHS, daysFromToday } from '../lib/format'
-import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, AsyncButton, Empty, Stat, MoneyInput, useConfirm } from '../components/ui'
+import { brl, brl0, dm, today, addDays, startOfMonth, endOfMonth, addMonths, MONTHS, daysFromToday, erroDaData } from '../lib/format'
+import { ehComissao } from '../lib/financeiro'
+import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, AsyncButton, Empty, Stat, MoneyInput, DataReal, useConfirm } from '../components/ui'
 import { FRONTS, METHODS } from '../lib/constants'
 import { toCsv, download } from '../lib/csv'
 import { Icon } from '../lib/icons'
@@ -54,7 +55,7 @@ export default function Pagar() {
 
   return (
     <div className="page">
-      <PageHead title="Contas a pagar" sub="Despesas recorrentes se lançam sozinhas todo mês. Comissões aparecem aqui quando o cliente paga.">
+      <PageHead title="Contas a pagar" sub="Despesas recorrentes se lançam sozinhas todo mês. Comissão de parceiro é lançada dentro do projeto.">
         <div className="row" style={{ gap: 4 }}>
           <button type="button" className="btn s ic" aria-label="Mês anterior" onClick={() => setMonth(addMonths(month, -1))}>‹</button>
           <span style={{ minWidth: 130, textAlign: 'center', fontSize: 13, textTransform: 'capitalize' }}>{MONTHS[Number(month.slice(5, 7)) - 1]} {month.slice(0, 4)}</span>
@@ -112,16 +113,20 @@ export default function Pagar() {
 }
 
 export function PayModal({ title, amount, onClose, onConfirm, verb = 'Pago' }) {
-  const [date, setDate] = useState(today())
+  const [date, setDate] = useState('')
   const [method, setMethod] = useState('Pix')
   return (
     <Modal size="sm" title={title} onClose={onClose} footer={<>
       <button type="button" className="btn" onClick={onClose}>Cancelar</button>
-      <AsyncButton className="btn p" onClick={async () => { await onConfirm({ date, method }); onClose() }}>Confirmar</AsyncButton>
+      <AsyncButton className="btn p" onClick={async () => {
+        const e = erroDaData(date)
+        if (e) return notify(e, 'err')
+        await onConfirm({ date, method }); onClose()
+      }}>Confirmar</AsyncButton>
     </>}>
       <div className="row" style={{ justifyContent: 'space-between', fontSize: 14 }}><span className="lbl">Valor</span><span className="num">{brl(amount)}</span></div>
       <div className="fields">
-        <Field label={`${verb} em`}><input type="date" className="in" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <DataReal label={`${verb} em`} value={date} onChange={setDate} />
         <Field label="Forma"><Select value={method} onChange={setMethod} options={METHODS} /></Field>
       </div>
     </Modal>
@@ -136,6 +141,9 @@ function EditPayable({ p, cats, onClose, onArchive }) {
       <button type="button" className="btn g" onClick={onArchive}>Arquivar</button><span className="grow" />
       <button type="button" className="btn" onClick={onClose}>Cancelar</button>
       <AsyncButton className="btn p" onClick={async () => {
+        // uma conta que não era comissão não pode virar comissão por aqui
+        if (ehComissao(f) && !ehComissao(p)) return notify('Comissão de parceiro é lançada na aba Financeiro do projeto.', 'err')
+        if (!f.due_on) return notify('Informe o vencimento.', 'err')
         const keys = ['description', 'supplier', 'category', 'front', 'amount_cents', 'due_on', 'recurrence', 'link', 'notes']
         await update('payables', p.id, Object.fromEntries(keys.map((k) => [k, f[k] === '' ? null : f[k]])))
         notify('Conta atualizada.', 'ok'); onClose()

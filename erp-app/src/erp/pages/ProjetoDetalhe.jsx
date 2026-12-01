@@ -5,7 +5,8 @@ import { useAuth } from '../lib/auth'
 import { useData, fetchRows, fetchOne, insert, update, remove, archive, notify } from '../lib/data'
 import { startTimer, stopTimer } from '../lib/automations'
 import { brl0, dm, dmy, today, daysFromToday, minutesLabel, hoursLabel } from '../lib/format'
-import { PageHead, Card, Tabs, Loading, ErrorBox, Badge, Field, Select, MoneyInput, AsyncButton, Bar, useConfirm } from '../components/ui'
+import { PageHead, Card, Tabs, Loading, ErrorBox, Badge, Field, Select, AsyncButton, Bar, useConfirm } from '../components/ui'
+import { calcularProjeto } from '../lib/financeiro'
 import { TaskRow } from '../components/TaskRow'
 import { PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS, MEETING_TYPES } from '../lib/constants'
 import { Icon } from '../lib/icons'
@@ -22,7 +23,7 @@ export default function ProjetoDetalhe() {
   const { data, loading, error, reload } = useData(async () => {
     const p = await fetchOne('projects', id)
     if (!p) return { p: null }
-    const [tasks, checklist, milestones, meetings, client, time, clients] = await Promise.all([
+    const [tasks, checklist, milestones, meetings, client, time, clients, itens] = await Promise.all([
       fetchRows('tasks', { where: (q) => q.eq('project_id', id), order: 'sort', ascending: true }),
       fetchRows('project_checklist', { where: (q) => q.eq('project_id', id), order: 'sort', ascending: true }),
       fetchRows('milestones', { where: (q) => q.eq('project_id', id), order: 'sort', ascending: true }),
@@ -30,17 +31,20 @@ export default function ProjetoDetalhe() {
       p.client_id ? fetchOne('clients', p.client_id).catch(() => null) : null,
       fetchRows('time_entries', { order: 'started_at' }).catch(() => []),
       fetchRows('clients', { select: 'id, name', order: 'name', ascending: true }).catch(() => []),
+      fetchRows('project_valores', { where: (q) => q.eq('project_id', id), order: null }).catch(() => []),
     ])
     const tids = new Set(tasks.map((x) => x.id))
-    return { p, tasks, checklist, milestones, meetings, client, clients, time: time.filter((e) => e.project_id === id || tids.has(e.task_id)) }
-  }, ['projects', 'tasks', 'project_checklist', 'milestones', 'time_entries', 'meetings'], [id])
+    return { p, tasks, checklist, milestones, meetings, client, clients, itens, time: time.filter((e) => e.project_id === id || tids.has(e.task_id)) }
+  }, ['projects', 'tasks', 'project_checklist', 'milestones', 'time_entries', 'meetings', 'project_valores'], [id])
 
   useMeta('Operação / Projetos', data?.p?.name || 'Projeto')
   if (error) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>
   if (loading || !data) return <Loading page rows={8} />
   if (!data.p) return <div className="page"><div className="empty">Projeto não encontrado. <Link to="/erp/projetos">Voltar</Link></div></div>
 
-  const { p, tasks, checklist, milestones, meetings, client, clients, time } = data
+  const { p, tasks, checklist, milestones, meetings, client, clients, time, itens } = data
+  // o valor do projeto é a soma da comanda; o campo antigo só vale enquanto não há item
+  const valor = itens.length ? calcularProjeto({ valores: itens }).valorTotal : p.value_cents
   const canEdit = auth.isTotal('projetos') || p.owner_id === auth.uid
   const done = tasks.filter((x) => x.status === 'done').length
   const mins = time.reduce((a, e) => a + (e.minutes || 0), 0)
@@ -51,7 +55,7 @@ export default function ProjetoDetalhe() {
     <div className="page">
       <Link to="/erp/projetos" className="lbl" style={{ color: 'var(--mut)' }}>← Voltar para projetos</Link>
       <PageHead title={<span className="row" style={{ gap: 10 }}>{p.name} <Badge kind={PROJECT_STAGE_CLASS[p.stage]}>{PROJECT_STAGES[p.stage]}</Badge></span>}
-        sub={<>{client ? <>Cliente: <Link to={`/erp/clientes?id=${client.id}`}>{client.name}</Link> · </> : <><b className="warn">Sem cliente: escolha em Dados</b> · </>}{p.type || FRONTS[p.front]}{p.value_cents ? ` · ${brl0(p.value_cents)}` : ''} · responsável {auth.memberName(p.owner_id)}{p.due_on ? ` · prazo ${dm(p.due_on)} (${due < 0 ? `${-due} dias atrasado` : due === 0 ? 'hoje' : `faltam ${due} dias`})` : ''}</>}>
+        sub={<>{client ? <>Cliente: <Link to={`/erp/clientes?id=${client.id}`}>{client.name}</Link> · </> : <><b className="warn">Sem cliente: escolha em Dados</b> · </>}{p.type || FRONTS[p.front]}{valor ? ` · ${brl0(valor)}` : ''} · responsável {auth.memberName(p.owner_id)}{p.due_on ? ` · prazo ${dm(p.due_on)} (${due < 0 ? `${-due} dias atrasado` : due === 0 ? 'hoje' : `faltam ${due} dias`})` : ''}</>}>
         {canEdit ? (
           <button type="button" className="btn" onClick={() => (running ? stopTimer(erp.timer.entry) : startTimer({ project_id: p.id, note: p.name }))}>
             <Icon name={running ? 'stop' : 'play'} size={13} />{running ? 'Parar cronômetro' : 'Iniciar cronômetro'}
@@ -75,11 +79,11 @@ export default function ProjetoDetalhe() {
                 <div className="stack-s"><div className="row" style={{ justifyContent: 'space-between', fontSize: 13 }}><span>Tarefas</span><span className="num">{done} / {tasks.length}</span></div><Bar large value={tasks.length ? (done / tasks.length) * 100 : 0} /></div>
                 <div className="stack-s"><div className="row" style={{ justifyContent: 'space-between', fontSize: 13 }}><span>Horas</span><span className="num">{hoursLabel(mins)}{p.est_hours ? ` / ${p.est_hours}h estimadas` : ''}</span></div>
                   {p.est_hours ? <Bar large value={(mins / 60 / p.est_hours) * 100} className={mins / 60 > p.est_hours ? 'd' : mins / 60 > p.est_hours * 0.8 ? 'w' : ''} /> : null}</div>
-                {p.value_cents && mins ? <span className="lbl">Valor por hora até agora: <span className="num" style={{ color: 'var(--tx)' }}>{brl0((p.value_cents / mins) * 60)}</span></span> : null}
+                {valor && mins ? <span className="lbl">Valor por hora até agora: <span className="num" style={{ color: 'var(--tx)' }}>{brl0((valor / mins) * 60)}</span></span> : null}
               </div>
             </Card>
             <Links p={p} canEdit={canEdit} />
-            <Card pad title={<h2>Dados</h2>}><Meta p={p} canEdit={canEdit} clients={clients} /></Card>
+            <Card pad title={<h2>Dados</h2>}><Meta p={p} valor={valor} canEdit={canEdit} clients={clients} /></Card>
             {auth.isTotal('projetos') ? <button type="button" className="btn s g" style={{ width: 'max-content' }} onClick={async () => { if (await confirm('Arquivar este projeto e esconder suas tarefas?', { ok: 'Arquivar', danger: true })) { await archive('projects', p.id); nav('/erp/projetos') } }}><Icon name="trash" size={13} />Arquivar projeto</button> : null}
           </div>
         </div>
@@ -227,11 +231,11 @@ function Links({ p, canEdit }) {
   )
 }
 
-function Meta({ p, canEdit, clients = [] }) {
+function Meta({ p, valor, canEdit, clients = [] }) {
   const auth = useAuth()
-  const [f, setF] = useState({ starts_on: p.starts_on || '', due_on: p.due_on || '', value_cents: p.value_cents, est_hours: p.est_hours || '', owner_id: p.owner_id, front: p.front, name: p.name, client_id: p.client_id || '' })
-  useEffect(() => setF({ starts_on: p.starts_on || '', due_on: p.due_on || '', value_cents: p.value_cents, est_hours: p.est_hours || '', owner_id: p.owner_id, front: p.front, name: p.name, client_id: p.client_id || '' }), [p])
-  if (!canEdit) return <dl className="kv"><dt>Início</dt><dd>{dmy(p.starts_on)}</dd><dt>Prazo</dt><dd>{dmy(p.due_on)}</dd><dt>Valor</dt><dd>{brl0(p.value_cents)}</dd></dl>
+  const [f, setF] = useState({ starts_on: p.starts_on || '', due_on: p.due_on || '', est_hours: p.est_hours || '', owner_id: p.owner_id, front: p.front, name: p.name, client_id: p.client_id || '' })
+  useEffect(() => setF({ starts_on: p.starts_on || '', due_on: p.due_on || '', est_hours: p.est_hours || '', owner_id: p.owner_id, front: p.front, name: p.name, client_id: p.client_id || '' }), [p])
+  if (!canEdit) return <dl className="kv"><dt>Início</dt><dd>{dmy(p.starts_on)}</dd><dt>Prazo</dt><dd>{dmy(p.due_on)}</dd><dt>Valor</dt><dd>{brl0(valor)}</dd></dl>
   return (
     <div className="stack">
       <Field label="Nome"><input className="in" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
@@ -241,11 +245,11 @@ function Meta({ p, canEdit, clients = [] }) {
       <div className="fields">
         <Field label="Início"><input type="date" className="in" value={f.starts_on} onChange={(e) => setF({ ...f, starts_on: e.target.value })} /></Field>
         <Field label="Prazo"><input type="date" className="in" value={f.due_on} onChange={(e) => setF({ ...f, due_on: e.target.value })} /></Field>
-        <Field label="Valor"><MoneyInput value={f.value_cents} onChange={(v) => setF({ ...f, value_cents: v })} /></Field>
         <Field label="Horas estimadas"><input className="in num" value={f.est_hours} onChange={(e) => setF({ ...f, est_hours: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
         <Field label="Frente"><Select value={f.front} onChange={(v) => setF({ ...f, front: v })} options={FRONTS} /></Field>
         <Field label="Responsável"><Select value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} options={auth.members.map((m) => [m.id, m.name])} /></Field>
       </div>
+      <span className="lbl">Valor: <b className="num">{brl0(valor)}</b>. Ele vem da comanda: para mudar, use a aba Financeiro.</span>
       <AsyncButton className="btn" onClick={() => {
         if (!f.client_id) return notify('Escolha o cliente do projeto. Todo projeto precisa estar ligado a um cliente.', 'err')
         return update('projects', p.id, { ...f, starts_on: f.starts_on || null, due_on: f.due_on || null, est_hours: f.est_hours || null }).then(() => notify('Salvo.', 'ok'))
