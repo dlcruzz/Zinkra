@@ -582,6 +582,15 @@ export function resultadoDaJanela(w, id, hoje = today()) {
   }
 }
 
+// A meta é do mês corrente: conta do dia 1 até hoje, qualquer que seja o período escolhido na tela.
+export function metaDoMes(w, hoje = today()) {
+  const meta = w.settings?.goals?.monthly_revenue_cents || 0
+  if (!meta) return null
+  const { de, ate } = periodoDaJanela('este_mes', hoje)
+  const faturado = resultado(w, { de, ate, hoje }).faturado
+  return { meta, faturado, pct: Math.round((faturado / meta) * 100) }
+}
+
 // Por período, a partir de lançamentos { amount_cents, received_on } (received_on = a data do lançamento).
 // Janelas móveis que terminam hoje: semana (7 dias), 15 dias, mês (30), 3 meses (90),
 // 6 meses (180), 1 ano (365). Cada uma traz também o período anterior de mesmo tamanho.

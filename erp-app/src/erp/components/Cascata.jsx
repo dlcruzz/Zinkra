@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { brl, dmy, today } from '../lib/format'
-import { resultadoDaJanela, JANELAS_FATURAMENTO } from '../lib/financeiro'
+import { brl, dmy, today, MONTHS } from '../lib/format'
+import { resultadoDaJanela, metaDoMes, JANELAS_FATURAMENTO } from '../lib/financeiro'
 import { CountUp } from './ui'
 
 // As mesmas definições do cálculo (lib/financeiro.js -> resultado). O "?" mostra cada uma.
@@ -95,7 +95,7 @@ export default function Cascata({ w, janela: deFora }) {
   const [ajuda, setAjuda] = useState(null)
   const { periodo, atual, anterior } = useMemo(() => resultadoDaJanela(w, janela, hoje), [w, janela, hoje])
   const frases = frasesDoResultado(atual, janela === 'tudo')
-  const meta = w.settings?.goals?.monthly_revenue_cents || 0
+  const meta = useMemo(() => metaDoMes(w, hoje), [w, hoje])
   const opcoes = [...JANELAS_FATURAMENTO.map((j) => [j.id, j.rotulo]), ['tudo', 'Tudo']]
   const textoAjuda = ajuda === 'previsto' ? PREVISTO : ajuda === 'margem' ? MARGEM : PASSOS.find((p) => p[0] === ajuda)?.[2]
   const duvida = (id, nome) => (
@@ -133,7 +133,7 @@ export default function Cascata({ w, janela: deFora }) {
       <dl className="cas-extra">
         <div><dt>Lucro previsto {duvida('previsto', 'lucro previsto')}</dt><dd className="num">{brl(atual.lucroPrevisto)}</dd></div>
         <div><dt>Margem {duvida('margem', 'margem')}</dt><dd className="num">{atual.margem === null ? '—' : `${atual.margem.toLocaleString('pt-BR')}%`}</dd></div>
-        {(janela === 'mes' || janela === 'este_mes') && meta ? <div><dt>Meta do mês</dt><dd className="num">{Math.round((atual.faturado / meta) * 100)}% de {brl(meta)}</dd></div> : null}
+        {meta ? <div><dt>Meta de {MONTHS[Number(hoje.slice(5, 7)) - 1]}</dt><dd className="num">{brl(meta.faturado)} de {brl(meta.meta)} ({meta.pct}%)</dd></div> : null}
       </dl>
 
       {frases.length ? (

@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('./data', () => ({ useData: () => ({}), fetchRows: async () => [], onChange: () => {} }))
 vi.mock('./automations', () => ({ getPipelines: async () => ({}) }))
 
-import { resultado, resultadoDaJanela, livro, calcularProjeto, separarFinanceiro, separarComissoesSoltas, comissoesPorParceiro, calcularCarteira, vendasDoPeriodo, cobrancas, periodoDaJanela, FORMA_ACERTO } from './financeiro'
+import { resultado, resultadoDaJanela, livro, calcularProjeto, separarFinanceiro, separarComissoesSoltas, comissoesPorParceiro, calcularCarteira, vendasDoPeriodo, cobrancas, periodoDaJanela, metaDoMes, FORMA_ACERTO } from './financeiro'
 import { montarMundo, cashSummary, metricValue } from './world'
 
 // Números reais de novembro/2026 (valores de teste: nada disso vai para o banco). Dinheiro em centavos.
@@ -265,4 +265,19 @@ describe('painel: cobranças', () => {
   it('separa o vencido do que está no prazo ou sem data', () => {
     expect(cobrancas(w, HOJE)).toMatchObject({ atrasadas: 60000, qtdAtrasadas: 1, pendentes: 50000, qtdPendentes: 1, total: 110000, projetos: 2 })
   })
+})
+
+describe('meta do mês', () => {
+  const comMeta = (meta) => ({
+    projects: [{ id: 'p', client_id: 'c', name: 'Projeto' }], clients: [], receivables: [], payables: [], settings: { goals: { monthly_revenue_cents: meta } },
+    fin: { valores: [
+      { id: 'a', project_id: 'p', kind: 'base', amount_cents: 500000, on_date: '2026-11-20' },
+      { id: 'b', project_id: 'p', kind: 'adicional', amount_cents: 25000, on_date: '2026-12-01' },
+    ], recebimentos: [], parceiros: [], pagamentos: [], abatimentos: [], comandas: [], cartoes: [] },
+  })
+  it('conta só o que foi vendido no mês corrente, não os últimos 30 dias', () => {
+    expect(metaDoMes(comMeta(100000), '2026-12-01')).toEqual({ meta: 100000, faturado: 25000, pct: 25 })
+  })
+  it('começa o mês em zero', () => expect(metaDoMes(comMeta(100000), '2027-01-01')).toMatchObject({ faturado: 0, pct: 0 }))
+  it('sem meta cadastrada não mostra nada', () => expect(metaDoMes(comMeta(0), '2026-12-01')).toBeNull())
 })
