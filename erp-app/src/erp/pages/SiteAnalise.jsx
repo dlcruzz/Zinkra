@@ -87,7 +87,7 @@ export default function SiteAnalise() {
           <Card title="Visitantes por dia">
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 120, padding: '12px 16px 8px' }}>
               {dia.map((d) => (
-                <div key={d.dia} title={`${d.dia}: ${d.visitantes} visitantes`} style={{ flex: 1, height: `${Math.max(4, (d.visitantes / maxDia) * 100)}%`, background: 'var(--green-tx, #15c45a)', borderRadius: 2 }} />
+                <div key={d.dia} title={`${d.dia.split('-').reverse().slice(0, 2).join('/')}: ${d.visitantes} visitantes`} style={{ flex: '1 1 0', maxWidth: 28, height: `${Math.max(4, (d.visitantes / maxDia) * 100)}%`, background: 'var(--green-tx, #15c45a)', borderRadius: 2 }} />
               ))}
             </div>
           </Card>
