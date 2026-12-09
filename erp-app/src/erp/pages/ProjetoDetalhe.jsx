@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import SiteProjeto from '../components/SiteProjeto'
 import { useMeta, useErp } from '../components/Shell'
 import { useAuth } from '../lib/auth'
 import { useData, fetchRows, fetchOne, insert, update, remove, archive, notify } from '../lib/data'
@@ -18,7 +19,8 @@ export default function ProjetoDetalhe() {
   const erp = useErp()
   const nav = useNavigate()
   const confirm = useConfirm()
-  const [tab, setTab] = useState('geral')
+  const [sp] = useSearchParams()
+  const [tab, setTab] = useState(sp.get('tab') === 'site' ? 'site' : 'geral')
 
   const { data, loading, error, reload } = useData(async () => {
     const p = await fetchOne('projects', id)
@@ -65,7 +67,7 @@ export default function ProjetoDetalhe() {
         {canEdit ? <button type="button" className="btn p" onClick={() => erp.openQuick('task', { project_id: p.id, client_id: p.client_id, front: p.front, owner_id: p.owner_id })}>Nova tarefa</button> : null}
       </PageHead>
 
-      <Tabs value={tab} onChange={setTab} options={[['geral', 'Visão geral'], ...(auth.canSee('financeiro') ? [['financeiro', 'Financeiro']] : []), ['tarefas', 'Tarefas', tasks.length], ['marcos', 'Marcos', milestones.length], ['horas', 'Horas'], ['reunioes', 'Reuniões', meetings.length], ['notas', 'Notas']]} />
+      <Tabs value={tab} onChange={setTab} options={[['geral', 'Visão geral'], ...(auth.canSee('financeiro') ? [['financeiro', 'Financeiro']] : []), ['tarefas', 'Tarefas', tasks.length], ['marcos', 'Marcos', milestones.length], ['horas', 'Horas'], ['reunioes', 'Reuniões', meetings.length], ['site', 'Site', p.site_published ? '●' : undefined], ['notas', 'Notas']]} />
 
       {tab === 'geral' ? (
         <div className="cols">
@@ -133,6 +135,7 @@ export default function ProjetoDetalhe() {
         </Card>
       ) : null}
 
+      {tab === 'site' ? <SiteProjeto key={p.id} p={p} canEdit={canEdit} /> : null}
       {tab === 'notas' ? <Notes p={p} canEdit={canEdit} /> : null}
     </div>
   )

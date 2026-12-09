@@ -26,12 +26,13 @@ async function banco<T>(caminho: string, init?: RequestInit): Promise<T | null> 
 
 type Linha = {
   slug: string; name: string; kind: string; year: string; summary: string; problem: string; solution: string; result: string;
-  techs: string[]; cover_url: string | null; motion_url: string | null; gallery: { type: 'image' | 'video'; url: string }[] | null;
-  concept: boolean; featured: boolean;
+  techs: string[] | null; cover_url: string | null; motion_url: string | null; gallery: { type: 'image' | 'video'; url: string }[] | null;
+  featured: boolean;
 };
 
+/** Projetos marcados "Mostrar no site" no ERP (aba Projetos). Sem nenhum, usa os fixos do código. */
 export async function getProjetos(): Promise<Projeto[]> {
-  const linhas = await banco<Linha[]>('site_projects?select=*&published=eq.true&order=sort.asc');
+  const linhas = await banco<Linha[]>('rpc/site_projects_list', { method: 'POST', body: '{}' });
   if (!linhas || !linhas.length) return estaticos;
   return linhas.map((l) => ({
     slug: l.slug,
@@ -39,7 +40,7 @@ export async function getProjetos(): Promise<Projeto[]> {
     tipo: l.kind,
     ano: l.year,
     imagem: l.cover_url ?? '',
-    conceito: l.concept,
+    conceito: false,
     resumo: l.summary,
     problema: l.problem,
     solucao: l.solution,

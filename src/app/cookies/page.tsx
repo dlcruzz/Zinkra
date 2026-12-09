@@ -33,7 +33,8 @@ export default function Cookies() {
           <li>as páginas que você abriu e por quanto tempo ficou em cada uma;</li>
           <li>os botões e links em que você clicou;</li>
           <li>até onde você rolou a página;</li>
-          <li>tipo de aparelho (celular, tablet ou computador) e o site de onde você veio.</li>
+          <li>tipo de aparelho (celular, tablet ou computador) e o site de onde você veio;</li>
+          <li>a sua cidade e estado aproximados, informados pela sua conexão (o endereço IP em si não é guardado).</li>
         </ul>
         <p className="mt-4">Isso fica ligado a um código aleatório que vale só enquanto a aba está aberta. Não guardamos o seu IP, nome, telefone ou e-mail nessa análise, e usamos os dados apenas para melhorar o site. Se você escolher &ldquo;Só o essencial&rdquo;, nada disso é registrado. Se você preencher o formulário de contato, o caminho que fez no site (só quando aceitou a análise) pode ser associado ao seu contato para entendermos o que você procurava.</p>
       </section>

@@ -27,11 +27,12 @@ export default function SiteAnalise() {
 
   const { data, loading, error, reload } = useData(
     async () => {
-      const [m, ev] = await Promise.all([
+      const [m, ev, leads] = await Promise.all([
         rpc('site_metrics', { p_days: dias }),
         fetchRows('site_events', { order: 'at', limit: 600 }).catch(() => []),
+        fetchRows('leads', { select: 'company, site_session', where: (q) => q.not('site_session', 'is', null), order: null }).catch(() => []),
       ])
-      return { m, ev }
+      return { m, ev, leads }
     },
     ['site_events'],
     [dias],
@@ -51,7 +52,9 @@ export default function SiteAnalise() {
         const cliques = ord.filter((e) => e.type === 'click').length
         const lead = ord.some((e) => e.type === 'lead')
         const seg = ord.filter((e) => e.type === 'leave').reduce((a, e) => a + (e.value || 0), 0)
-        return { id, quando: ord[0].at, device: ord[0].device, ref: ord[0].referrer, paginas, cliques, lead, seg }
+        const local = [ord[0].geo_city, ord[0].geo_region].filter(Boolean).join(' / ')
+        const nome = (data?.leads || []).find((l) => l.site_session === id)?.company
+        return { id, quando: ord[0].at, device: ord[0].device, ref: ord[0].referrer, local, nome, paginas, cliques, lead: lead || !!nome, seg }
       })
       .sort((a, b) => new Date(b.quando) - new Date(a.quando))
       .slice(0, 25)
@@ -66,7 +69,7 @@ export default function SiteAnalise() {
 
   return (
     <div className="stack">
-      <PageHead title="Análise do site" sub="Só entram visitantes que aceitaram o aviso de cookies. Os dados são anônimos.">
+      <PageHead title="Análise do site" sub="Só entram visitantes que aceitaram o aviso de cookies. O nome só aparece de quem preencheu o formulário; os demais são anônimos, com cidade aproximada.">
         <Seg value={dias} onChange={setDias} options={[[7, '7 dias'], [30, '30 dias'], [90, '90 dias']]} />
       </PageHead>
 
@@ -95,16 +98,19 @@ export default function SiteAnalise() {
             <Card title="Até onde rolam a home"><Lista itens={(m.scroll || []).map((s) => ({ ...s, ate: `${s.ate}% da página` }))} rotulo="ate" valor="sessoes" /></Card>
             <Card title="Onde mais saem"><Lista itens={m.saidas || []} rotulo="path" valor="saidas" /></Card>
             <Card title="De onde vêm"><Lista itens={m.origens || []} rotulo="origem" valor="visitantes" /></Card>
+            <Card title="De que cidade"><Lista itens={m.locais || []} rotulo="local" valor="visitantes" /></Card>
             <Card title="Aparelho"><Lista itens={m.dispositivos || []} rotulo="tipo" valor="visitantes" /></Card>
           </div>
 
           <Card title="Visitas recentes (o caminho de cada uma)">
             <div className="tbl-wrap"><table className="tbl">
-              <thead><tr><th>Quando</th><th>Aparelho</th><th>Veio de</th><th>Caminho</th><th className="r">Cliques</th><th className="r">Tempo</th><th></th></tr></thead>
+              <thead><tr><th>Quando</th><th>Quem</th><th>Local</th><th>Aparelho</th><th>Veio de</th><th>Caminho</th><th className="r">Cliques</th><th className="r">Tempo</th><th></th></tr></thead>
               <tbody>
                 {sessoes.map((s) => (
                   <tr key={s.id}>
                     <td className="num">{hora(s.quando)}</td>
+                    <td>{s.nome ? <strong>{s.nome}</strong> : <span className="lbl">Visitante anônimo</span>}</td>
+                    <td>{s.local || '—'}</td>
                     <td>{s.device || '—'}</td>
                     <td>{s.ref || 'Direto'}</td>
                     <td style={{ whiteSpace: 'normal', maxWidth: 420 }}>{s.paginas.join(' → ') || '—'}</td>
