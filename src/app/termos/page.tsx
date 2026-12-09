@@ -13,7 +13,7 @@ export default function Termos() {
     <Legal etiqueta="Legal" titulo="Termos de uso" atualizado="22 de outubro de 2026">
       <section>
         <h2>Sobre este site</h2>
-        <p>Este site apresenta os serviços da Zinkra Soluções Digitais, CNPJ {SITE.cnpj}. Ao navegar por ele, você concorda com as condições abaixo.</p>
+        <p>Este site apresenta os serviços da Zinkra Software & Tecnologia, CNPJ {SITE.cnpj}. Ao navegar por ele, você concorda com as condições abaixo.</p>
       </section>
       <section>
         <h2>Informações</h2>

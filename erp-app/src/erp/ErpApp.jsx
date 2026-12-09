@@ -23,6 +23,9 @@ const Propostas = lazy(() => import('./pages/Propostas'))
 const PropostaEditor = lazy(() => import('./pages/PropostaEditor'))
 const Clientes = lazy(() => import('./pages/Clientes'))
 const Projetos = lazy(() => import('./pages/Projetos'))
+const SiteAdmin = lazy(() => import('./pages/SiteAdmin'))
+const SiteLeads = lazy(() => import('./pages/SiteLeads'))
+const SiteAnalise = lazy(() => import('./pages/SiteAnalise'))
 const ProjetoDetalhe = lazy(() => import('./pages/ProjetoDetalhe'))
 const Tarefas = lazy(() => import('./pages/Tarefas'))
 const Reunioes = lazy(() => import('./pages/Reunioes'))
@@ -256,6 +259,9 @@ function Gate() {
         <Route path="assinaturas" element={<Guard module="financeiro"><Assinaturas /></Guard>} />
         <Route path="clientes" element={<Guard module="clientes"><Clientes /></Guard>} />
         <Route path="projetos" element={<Guard module="projetos"><Projetos /></Guard>} />
+        <Route path="site" element={<Guard module="projetos"><SiteAdmin /></Guard>} />
+        <Route path="site/leads" element={<Guard module="crm"><SiteLeads /></Guard>} />
+        <Route path="site/analise" element={<Guard module="relatorios"><SiteAnalise /></Guard>} />
         <Route path="projetos/:id" element={<Guard module="projetos"><ProjetoDetalhe /></Guard>} />
         <Route path="tarefas" element={<Guard module="tarefas"><Tarefas /></Guard>} />
         <Route path="reunioes" element={<Guard module="reunioes"><Reunioes /></Guard>} />

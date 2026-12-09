@@ -14,8 +14,26 @@ gsap.registerPlugin(ScrollTrigger);
 const TEXTO =
   'Entendemos o seu negócio antes de escrever a primeira linha de código. Cada projeto nasce de um problema real: vender mais, organizar a casa, cobrar sem dor de cabeça. A gente transforma isso em produto que funciona.';
 
+/** Coluna 3D (cubo esticado) que sobe do chão ao entrar na tela, mais alta quanto maior o número. */
+function Torre({ altura, ativo }: { altura: number; ativo: boolean }) {
+  const esc = (ativo ? altura : 4) / 100;
+  const L = 40; // lado da base em px
+  const face = 'absolute left-1/2 bottom-0';
+  return (
+    <div aria-hidden className="pointer-events-none absolute right-6 top-6 hidden h-32 w-20 md:block" style={{ perspective: '600px' }}>
+      <div className="absolute bottom-2 left-1/2 h-[104px]" style={{ width: L, marginLeft: -L / 2, transformStyle: 'preserve-3d', transform: 'rotateX(-24deg) rotateY(40deg)' }}>
+        <div className="absolute inset-0 origin-bottom transition-transform duration-[1400ms] ease-out" style={{ transformStyle: 'preserve-3d', transform: `scaleY(${esc})` }}>
+          <div className={face} style={{ width: L, height: 104, marginLeft: -L / 2, background: 'rgb(var(--brand-dark))', transform: `translateZ(${L / 2}px)` }} />
+          <div className={face} style={{ width: L, height: 104, marginLeft: -L / 2, background: 'rgb(var(--brand) / 0.75)', transform: `rotateY(90deg) translateZ(${L / 2}px)` }} />
+          <div className="absolute left-1/2 top-0" style={{ width: L, height: L, marginLeft: -L / 2, marginTop: -L / 2, background: 'rgb(var(--brand))', transform: `rotateX(90deg)` }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Número que sobe de zero ao entrar na tela. */
-function Contador({ n }: { n: Numero }) {
+function Contador({ n, maximo }: { n: Numero; maximo: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, margin: '0px 0px -10% 0px' });
 
@@ -36,7 +54,8 @@ function Contador({ n }: { n: Numero }) {
   }, [inView, n.valor]);
 
   return (
-    <div className="border-t border-line pt-6">
+    <div className="relative border-t border-line pt-6">
+      <Torre altura={Math.max(18, Math.min(100, (n.valor / maximo) * 100))} ativo={inView} />
       <p className="display text-[clamp(3.5rem,8vw,7rem)]">
         {n.prefixo && <span className="text-brand">{n.prefixo}</span>}
         <span ref={ref}>0</span>
@@ -92,7 +111,7 @@ export default function Intro() {
 
         <div className="mt-20 grid gap-10 md:mt-28 md:grid-cols-3 md:gap-12">
           {numeros.map((n) => (
-            <Contador key={n.rotulo} n={n} />
+            <Contador key={n.rotulo} n={n} maximo={Math.max(...numeros.map((x) => x.valor))} />
           ))}
         </div>
 

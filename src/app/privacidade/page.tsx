@@ -13,7 +13,7 @@ export default function Privacidade() {
     <Legal etiqueta="Legal" titulo="Política de privacidade" atualizado="22 de outubro de 2026">
       <section>
         <h2>Quem somos</h2>
-        <p>Este site é mantido pela Zinkra Soluções Digitais, CNPJ {SITE.cnpj}, de {SITE.cidade}. Para assuntos sobre dados pessoais, escreva para <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+        <p>Este site é mantido pela Zinkra Software & Tecnologia, CNPJ {SITE.cnpj}, de {SITE.cidade}. Para assuntos sobre dados pessoais, escreva para <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
       </section>
       <section>
         <h2>Quais dados coletamos</h2>
@@ -31,7 +31,7 @@ export default function Privacidade() {
       </section>
       <section>
         <h2>Com quem compartilhamos</h2>
-        <p>Usamos serviços de terceiros para operar o site, como hospedagem (Vercel) e envio de e-mail (Resend). Eles tratam os dados apenas para prestar esse serviço. Ao falar pelo WhatsApp, valem também as regras de privacidade do próprio WhatsApp.</p>
+        <p>Usamos serviços de terceiros para operar o site, como hospedagem (Vercel), banco de dados (Supabase) e envio de e-mail (Resend). Eles tratam os dados apenas para prestar esse serviço. Ao falar pelo WhatsApp, valem também as regras de privacidade do próprio WhatsApp.</p>
       </section>
       <section>
         <h2>Por quanto tempo guardamos</h2>
@@ -43,7 +43,7 @@ export default function Privacidade() {
       </section>
       <section>
         <h2>Cookies</h2>
-        <p>Este site guarda no seu navegador apenas preferências simples, como o tema claro ou escuro e o fato de você já ter visitado o site. Não usamos cookies de publicidade.</p>
+        <p>Este site guarda no seu navegador preferências simples, como o tema claro ou escuro. Se você aceitar, também registramos de forma anônima as páginas visitadas, cliques e rolagem para melhorar o site. Não usamos cookies de publicidade. Os detalhes estão na <a href="/cookies">política de cookies</a>.</p>
       </section>
       <section>
         <h2>Mudanças nesta política</h2>

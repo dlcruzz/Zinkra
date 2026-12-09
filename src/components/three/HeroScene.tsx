@@ -141,86 +141,77 @@ function Network({ count, linkDist }: { count: number; linkDist: number }) {
   );
 }
 
-/** Cubo vazado feito de 12 vigas finas e luminosas. */
-function HollowCube({ size = 2 }: { size?: number }) {
-  const t = 0.045;
-  const h = size / 2;
-  const beams = useMemo(() => {
-    const out: { pos: [number, number, number]; scale: [number, number, number] }[] = [];
-    for (const y of [-h, h]) for (const z of [-h, h]) out.push({ pos: [0, y, z], scale: [size + t, t, t] });
-    for (const x of [-h, h]) for (const z of [-h, h]) out.push({ pos: [x, 0, z], scale: [t, size + t, t] });
-    for (const x of [-h, h]) for (const y of [-h, h]) out.push({ pos: [x, y, 0], scale: [t, t, size + t] });
-    return out;
-  }, [size, h]);
+/** Silhueta do "Z" da marca, extrudada com chanfro. Frente grafite brilhante, laterais em verde. */
+function useZGeometry() {
+  return useMemo(() => {
+    const s = new THREE.Shape();
+    const pts: [number, number][] = [
+      [-1.5, 1.7], [1.5, 1.7], [1.5, 0.95], [-0.42, -0.95], [1.5, -0.95], [1.5, -1.7],
+      [-1.5, -1.7], [-1.5, -0.95], [0.42, 0.95], [-1.5, 0.95],
+    ];
+    s.moveTo(pts[0][0], pts[0][1]);
+    pts.slice(1).forEach(([x, y]) => s.lineTo(x, y));
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.8, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.08, bevelSegments: 4, curveSegments: 1 });
+    g.center();
+    return g;
+  }, []);
+}
+
+/** Peça sólida pequena que orbita o Z: caixa chanfrada em grafite com uma face verde. */
+function Satelite({ raio, vel, fase, tam }: { raio: number; vel: number; fase: number; tam: number }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((state) => {
+    const t = state.clock.elapsedTime * vel + fase;
+    if (!ref.current) return;
+    ref.current.position.set(Math.cos(t) * raio, Math.sin(t * 1.3) * 0.9, Math.sin(t) * raio * 0.6);
+    ref.current.rotation.set(t * 0.8, t * 0.6, 0);
+  });
   return (
-    <group>
-      {beams.map((b, i) => (
-        <mesh key={i} position={b.pos} scale={b.scale}>
-          <boxGeometry />
-          <meshBasicMaterial color={GLOW} toneMapped={false} />
-        </mesh>
-      ))}
+    <group ref={ref} scale={tam}>
+      <mesh>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#1b2620" metalness={0.7} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0, 0.502]}>
+        <planeGeometry args={[0.7, 0.7]} />
+        <meshStandardMaterial color="#15C45A" roughness={0.45} metalness={0.1} />
+      </mesh>
     </group>
   );
 }
 
-/** Formas geométricas luminosas que giram devagar e seguem o mouse com paralaxe. */
-function Shapes() {
-  // as formas ficam no lado direito e encolhem em telas mais estreitas, para não cobrir o texto
+/** O "Z" da marca em 3D: gira devagar e acompanha o mouse. No celular fica menor e mais ao centro. */
+function ZMark({ mobile }: { mobile: boolean }) {
   const { viewport } = useThree();
-  const baseX = viewport.width * 0.27;
-  const scale = Math.min(1, Math.max(0.55, viewport.width / 15));
+  const geo = useZGeometry();
   const group = useRef<THREE.Group>(null);
-  const cube = useRef<THREE.Group>(null);
-  const ring = useRef<THREE.Mesh>(null);
-  const sphere = useRef<THREE.Group>(null);
+  const baseX = mobile ? viewport.width * 0.18 : viewport.width * 0.21;
+  const scale = mobile ? 0.62 : Math.min(1.0, Math.max(0.65, viewport.width / 15));
 
   useFrame((state, dt) => {
     const t = state.clock.elapsedTime;
-    if (cube.current) {
-      cube.current.rotation.x = t * 0.18;
-      cube.current.rotation.y = t * 0.24;
-      cube.current.position.y = 1.2 + Math.sin(t * 0.6) * 0.15;
-    }
-    if (ring.current) {
-      ring.current.rotation.x = Math.PI / 2.4 + Math.sin(t * 0.3) * 0.2;
-      ring.current.rotation.z = t * 0.2;
-    }
-    if (sphere.current) {
-      sphere.current.rotation.y = -t * 0.15;
-      sphere.current.rotation.x = t * 0.1;
-      sphere.current.position.y = -1.6 + Math.cos(t * 0.5) * 0.2;
-    }
-    if (group.current) {
-      // paralaxe: o conjunto inclina de leve acompanhando o mouse
-      group.current.rotation.y += (state.pointer.x * 0.35 - group.current.rotation.y) * Math.min(1, dt * 2.5);
-      group.current.rotation.x += (-state.pointer.y * 0.2 - group.current.rotation.x) * Math.min(1, dt * 2.5);
-      group.current.position.x += (baseX + state.pointer.x * 0.4 - group.current.position.x) * Math.min(1, dt * 2.5);
-    }
+    const k = Math.min(1, dt * 2.5);
+    if (!group.current) return;
+    group.current.rotation.y += (Math.sin(t * 0.4) * 0.35 + state.pointer.x * 0.55 - group.current.rotation.y) * k;
+    group.current.rotation.x += (-state.pointer.y * 0.3 + Math.sin(t * 0.3) * 0.06 - group.current.rotation.x) * k;
+    group.current.position.x += (baseX + state.pointer.x * 0.3 - group.current.position.x) * k;
+    group.current.position.y = Math.sin(t * 0.6) * 0.12;
   });
 
   return (
     <group ref={group} position={[baseX, 0, 0]} scale={scale}>
-      <group ref={cube} position={[0.2, 1.2, 0]}>
-        <HollowCube size={2.1} />
-        <group scale={0.45}>
-          <HollowCube size={2.1} />
-        </group>
-      </group>
-      <mesh ref={ring} position={[-0.8, -0.2, 1]}>
-        <torusGeometry args={[1.7, 0.028, 16, 140]} />
-        <meshBasicMaterial color={GLOW} toneMapped={false} />
+      <mesh geometry={geo}>
+        <meshPhysicalMaterial attach="material-0" color="#27372d" metalness={0.5} roughness={0.5} clearcoat={0.25} clearcoatRoughness={0.6} />
+        <meshStandardMaterial attach="material-1" color="#15C45A" metalness={0.4} roughness={0.35} emissive="#0b6b31" emissiveIntensity={0.6} />
       </mesh>
-      <group ref={sphere} position={[1.7, -1.6, -0.5]}>
-        <mesh>
-          <icosahedronGeometry args={[0.95, 1]} />
-          <meshStandardMaterial color="#0f2a1a" emissive={GREEN} emissiveIntensity={0.35} flatShading roughness={0.4} metalness={0.5} />
-        </mesh>
-        <mesh scale={1.02}>
-          <icosahedronGeometry args={[0.95, 1]} />
-          <meshBasicMaterial color={GLOW} wireframe toneMapped={false} />
-        </mesh>
-      </group>
+      {!mobile && (
+        <>
+          <Satelite raio={3.1} vel={0.35} fase={0} tam={0.42} />
+          <Satelite raio={3.6} vel={0.25} fase={2.2} tam={0.28} />
+          <Satelite raio={2.7} vel={0.45} fase={4.1} tam={0.2} />
+        </>
+      )}
     </group>
   );
 }
@@ -228,11 +219,13 @@ function Shapes() {
 function Scene({ mobile }: { mobile: boolean }) {
   return (
     <>
-      <fog attach="fog" args={['#0A0C0B', 7, 20]} />
-      <ambientLight intensity={0.4} />
-      <pointLight position={[4, 3, 4]} intensity={30} color="#4ADE80" />
-      <Network count={mobile ? 38 : 130} linkDist={mobile ? 3.6 : 2.9} />
-      {!mobile && <Shapes />}
+      <fog attach="fog" args={['#0A0C0B', 8, 22]} />
+      <ambientLight intensity={0.55} />
+      <directionalLight position={[-4, 5, 6]} intensity={2.6} color="#ffffff" />
+      <pointLight position={[6, -2, 3]} intensity={18} color="#4ADE80" />
+      <pointLight position={[-6, 3, -2]} intensity={14} color="#ffffff" />
+      <Network count={mobile ? 30 : 90} linkDist={mobile ? 3.4 : 2.7} />
+      <ZMark mobile={mobile} />
     </>
   );
 }

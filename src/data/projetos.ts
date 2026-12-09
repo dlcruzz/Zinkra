@@ -15,6 +15,12 @@ export type Projeto = {
   tecnologias: string[];
   /** Imagens extras da galeria. PREENCHER depois com as mídias reais. */
   galeria: string[];
+  /** Vídeo "motion" do projeto (enviado pela aba Site do ERP). */
+  motion?: string;
+  /** Fotos e vídeos da galeria, com o tipo de cada um (vem do ERP). */
+  midias?: { type: 'image' | 'video'; url: string }[];
+  /** Aparece na home. */
+  destaque?: boolean;
 };
 
 export const projetos: Projeto[] = [

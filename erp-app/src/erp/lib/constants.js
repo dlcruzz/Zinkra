@@ -48,3 +48,13 @@ export const COMMISSION_STATUS = { prevista: 'Prevista', a_pagar: 'A pagar', pag
 export const COMMISSION_CLASS = { prevista: 'b', a_pagar: 'b y', paga: 'b g', cancelada: 'b' }
 
 export const LEVELS = { total: 'Total', own: 'Próprio', read: 'Leitura', none: 'Nenhum' }
+
+// Estados do Brasil (usado no mapa de clientes do site)
+export const UFS = [
+  ['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'], ['CE', 'Ceará'],
+  ['DF', 'Distrito Federal'], ['ES', 'Espírito Santo'], ['GO', 'Goiás'], ['MA', 'Maranhão'], ['MT', 'Mato Grosso'],
+  ['MS', 'Mato Grosso do Sul'], ['MG', 'Minas Gerais'], ['PA', 'Pará'], ['PB', 'Paraíba'], ['PR', 'Paraná'],
+  ['PE', 'Pernambuco'], ['PI', 'Piauí'], ['RJ', 'Rio de Janeiro'], ['RN', 'Rio Grande do Norte'],
+  ['RS', 'Rio Grande do Sul'], ['RO', 'Rondônia'], ['RR', 'Roraima'], ['SC', 'Santa Catarina'],
+  ['SP', 'São Paulo'], ['SE', 'Sergipe'], ['TO', 'Tocantins'],
+].map(([v, l]) => [v, `${v} · ${l}`])

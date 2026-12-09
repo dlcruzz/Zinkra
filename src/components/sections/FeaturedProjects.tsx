@@ -1,10 +1,10 @@
 import Reveal from '@/components/ui/Reveal';
 import SplitText from '@/components/ui/SplitText';
 import Button from '@/components/ui/Button';
-import ProjectList from './ProjectList';
-import { projetos } from '@/data/projetos';
+import ProjetosCarrossel from './ProjetosCarrossel';
+import type { Projeto } from '@/data/projetos';
 
-export default function FeaturedProjects() {
+export default function FeaturedProjects({ itens }: { itens: Projeto[] }) {
   return (
     <section id="projetos" className="py-24 md:py-40">
       <div className="container-x">
@@ -15,12 +15,12 @@ export default function FeaturedProjects() {
           </div>
           <Reveal delay={0.15}>
             <p className="max-w-sm text-muted">
-              Do sistema que controla TVs em estabelecimentos ao site de uma clínica. Passe o mouse e veja o que cada projeto virou.
+              Do sistema que controla TVs em estabelecimentos ao site de uma clínica. Arraste a passarela e veja cada projeto em movimento.
             </p>
           </Reveal>
         </div>
 
-        <ProjectList itens={projetos} />
+        <ProjetosCarrossel itens={itens} />
 
         <Reveal className="mt-14 flex justify-center md:mt-20">
           <Button href="/projetos" variant="outline" size="lg">Ver todos os projetos</Button>

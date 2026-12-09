@@ -776,3 +776,4 @@ body:has(.erp) { background: #0A0C0B; }
 
 /* textos longos nos botões quebram em vez de vazar da tela */
 .erp .pick .btn { height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; max-width: 100%; text-align: left; }
+.erp .modal { max-height: 92vh; } .erp .modal-b { overflow-y: auto; }

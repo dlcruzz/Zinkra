@@ -39,6 +39,7 @@ export default function Footer() {
             <p className="eyebrow mb-5">Legal</p>
             <ul className="space-y-3 text-fg/85">
               <li><Link className="link-line" href="/privacidade">Privacidade</Link></li>
+              <li><Link className="link-line" href="/cookies">Cookies</Link></li>
               <li><Link className="link-line" href="/termos">Termos de uso</Link></li>
             </ul>
           </div>

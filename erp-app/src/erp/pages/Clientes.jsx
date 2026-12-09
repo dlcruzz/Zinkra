@@ -6,7 +6,7 @@ import { useData, fetchRows, insert, update, archive, notify, rpc } from '../lib
 import { createInstallments, createProjectFromTemplate, getPipelines } from '../lib/automations'
 import { brl0, dm, dmy, today, daysSince, waLink, igLink, igHandle, localDay, relDay, erroDaData } from '../lib/format'
 import { PageHead, Tabs, Loading, ErrorBox, Badge, Modal, Field, Select, MoneyInput, DataReal, AsyncButton, Empty, useConfirm } from '../components/ui'
-import { CLIENT_STATUS, PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS, MEETING_TYPES } from '../lib/constants'
+import { CLIENT_STATUS, PROJECT_STAGES, PROJECT_STAGE_CLASS, FRONTS, MEETING_TYPES, UFS } from '../lib/constants'
 import { Icon } from '../lib/icons'
 import { useWorld } from '../lib/world'
 import { resumoDoCliente, taxaDoCartao } from '../lib/financeiro'
@@ -233,6 +233,7 @@ function ClientForm({ client, onDone }) {
         <Field label="E-mail"><input className="in" value={f.email || ''} onChange={set('email')} /></Field>
         <Field label="Instagram"><input className="in" value={f.instagram || ''} onChange={set('instagram')} /></Field>
         <Field label="Nicho"><input className="in" value={f.niche || ''} onChange={set('niche')} /></Field>
+        <Field label="Estado (aparece no mapa do site)"><Select value={f.state} onChange={set('state')} options={UFS} placeholder="Não informado" /></Field>
         <Field label="Cliente desde"><input type="date" className="in" value={f.since || ''} onChange={set('since')} /></Field>
         <Field label="Situação"><Select value={f.status} onChange={set('status')} options={CLIENT_STATUS} /></Field>
       </div>
@@ -240,7 +241,7 @@ function ClientForm({ client, onDone }) {
       <div className="row" style={{ justifyContent: 'space-between' }}>
         {auth.isTotal('clientes') ? <button type="button" className="btn s g" onClick={async () => { if (await confirm('Arquivar este cliente?', { ok: 'Arquivar', danger: true })) archive('clients', client.id) }}><Icon name="trash" size={13} />Arquivar</button> : <span />}
         <AsyncButton className="btn p" onClick={async () => {
-          const keys = ['name', 'contact_name', 'phone', 'email', 'instagram', 'niche', 'since', 'status', 'notes']
+          const keys = ['name', 'contact_name', 'phone', 'email', 'instagram', 'niche', 'state', 'since', 'status', 'notes']
           await update('clients', client.id, Object.fromEntries(keys.map((k) => [k, f[k] || null])))
           notify('Cliente salvo.', 'ok'); onDone()
         }}>Salvar</AsyncButton>
@@ -279,6 +280,7 @@ function NewClient({ onClose, onSaved }) {
         {[['name', 'Nome'], ['contact_name', 'Contato'], ['phone', 'WhatsApp'], ['email', 'E-mail'], ['niche', 'Nicho']].map(([k, l]) => (
           <Field key={k} label={l}><input className="in" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field>
         ))}
+        <Field label="Estado (mapa do site)"><Select value={f.state} onChange={(v) => setF({ ...f, state: v })} options={UFS} placeholder="Não informado" /></Field>
         <Field label="Cliente desde"><input type="date" className="in" value={f.since} onChange={(e) => setF({ ...f, since: e.target.value })} /></Field>
       </div>
     </Modal>

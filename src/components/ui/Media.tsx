@@ -29,6 +29,11 @@ export function MediaImage({ src, alt, className = '', sizes = '100vw', priority
   const exists = useHasMedia(src);
   const [failed, setFailed] = useState(false);
   if (!exists || failed) return <MediaFallback label={label} className={className} />;
+  if (/^https?:\/\//.test(src)) {
+    // Mídia do ERP (Supabase): <img> comum, sem passar pelo otimizador do Next
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt={alt} loading={priority ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)} className={`absolute inset-0 h-full w-full object-cover ${className}`} />;
+  }
   return (
     <Image
       src={src}

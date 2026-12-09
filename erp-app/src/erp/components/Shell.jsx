@@ -53,6 +53,11 @@ const NAV = [
     { id: 'inteligencia', nome: 'Sugestões', to: '/erp/inteligencia' },
   ] },
   { id: 'projetos', nome: 'Projetos', to: '/erp/projetos', icone: 'folder', mod: 'projetos', conta: 'projs' },
+  { id: 'g-site', nome: 'Site', icone: 'globe', filhos: [
+    { id: 'site-projetos', nome: 'Projetos do site', to: '/erp/site', mod: 'projetos' },
+    { id: 'site-leads', nome: 'Leads do site', to: '/erp/site/leads', mod: 'crm' },
+    { id: 'site-analise', nome: 'Análise do site', to: '/erp/site/analise', mod: 'relatorios' },
+  ] },
   { id: 'parceiros', nome: 'Parceiros', to: '/erp/parceiros', icone: 'user', mod: 'parceiros' },
   { id: 'g-financeiro', nome: 'Financeiro', icone: 'money', filhos: [
     { id: 'receber', nome: 'A receber', to: '/erp/financeiro/receber', mod: 'financeiro', conta: 'recv' },

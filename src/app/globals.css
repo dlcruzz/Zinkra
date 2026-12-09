@@ -273,3 +273,62 @@ html[data-loader='on'] #zk-loader { display: flex; }
 /* Logo: a variável vem do tema mais próximo (o cabeçalho sobre a abertura é sempre escuro) */
 .logo-dark-theme { display: var(--logo-a, inline-block); }
 .logo-light-theme { display: var(--logo-b, none); }
+
+/* ------------------------------------------------------------------
+   Tecla 3D: botão com "altura". Ao apertar, desce e a lateral some.
+   Sem brilho nem degradê: só a lateral sólida que dá volume.
+   ------------------------------------------------------------------ */
+.keycap {
+  --kc-depth: 5px;
+  --kc-side: rgb(var(--fg) / 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid rgb(var(--fg) / 0.25);
+  border-radius: 8px;
+  padding: 0.8rem 1.4rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: rgb(var(--fg));
+  background: rgb(var(--surface));
+  box-shadow: 0 var(--kc-depth) 0 0 var(--kc-side);
+  transform: translateY(0);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+  cursor: pointer;
+}
+.keycap:hover { transform: translateY(-2px); box-shadow: 0 calc(var(--kc-depth) + 2px) 0 0 var(--kc-side); }
+.keycap:active { transform: translateY(var(--kc-depth)); box-shadow: 0 0 0 0 var(--kc-side); }
+.keycap-solid { --kc-side: rgb(var(--brand-dark)); background: rgb(var(--brand)); color: #0a0c0b; border-color: rgb(var(--brand-dark)); }
+@media (prefers-reduced-motion: reduce) { .keycap, .keycap:hover, .keycap:active { transition: none; } }
+
+/* ------------------------------------------------------------------
+   Cabeçalho HUD: barra com volume (lateral sólida embaixo) e teclas.
+   ------------------------------------------------------------------ */
+.hud-bar { box-shadow: 0 5px 0 0 rgb(var(--fg) / 0.1), 0 18px 30px -12px rgb(0 0 0 / 0.55); }
+.hud-key {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.5rem 0.95rem; border-radius: 8px;
+  font-size: 0.875rem; font-weight: 600; color: rgb(var(--fg) / 0.8);
+  border: 1px solid transparent;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out, color 120ms, background-color 120ms, border-color 120ms;
+}
+.hud-key:hover { color: rgb(var(--fg)); border-color: rgb(var(--fg) / 0.22); background: rgb(var(--fg) / 0.04); box-shadow: 0 3px 0 0 rgb(var(--fg) / 0.22); transform: translateY(-1px); }
+.hud-key:active { transform: translateY(3px); box-shadow: none; }
+/* tecla da página atual: já afundada, com a marca verde */
+.hud-key-on, .hud-key[aria-current='page'] { color: rgb(var(--brand)); border-color: rgb(var(--brand) / 0.5); background: rgb(var(--brand) / 0.08); transform: translateY(2px); box-shadow: none; }
+.hud-key-on:hover, .hud-key[aria-current='page']:hover { transform: translateY(2px); box-shadow: none; }
+.hud-link { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; margin-inline: -0.7rem; border-radius: 8px; font-size: 1.05rem; font-weight: 600; color: rgb(var(--fg) / 0.8); transition: background-color 120ms, color 120ms, transform 120ms; }
+.hud-link:hover { background: rgb(var(--fg) / 0.06); color: rgb(var(--brand)); transform: translateX(3px); }
+@media (prefers-reduced-motion: reduce) { .hud-key, .hud-link { transition: none; } }
+
+/* Capa com movimento lento de câmera quando o projeto ainda não tem vídeo */
+@keyframes kenburns { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.14) translate(-2.5%, -2%); } }
+.kenburns { animation: kenburns 9s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .kenburns { animation: none; } }
+
+/* Bloco com volume: lateral sólida embaixo, sobe ao passar o mouse e afunda ao apertar. */
+.tile-3d { --d: 8px; box-shadow: 0 var(--d) 0 0 rgb(var(--fg) / 0.12); transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms; }
+.tile-3d:hover { transform: translateY(-5px); border-color: rgb(var(--brand) / 0.6); box-shadow: 0 calc(var(--d) + 5px) 0 0 rgb(var(--brand-dark)); }
+.tile-3d:active { transform: translateY(var(--d)); box-shadow: 0 0 0 0 transparent; }
+@media (prefers-reduced-motion: reduce) { .tile-3d { transition: none; } }

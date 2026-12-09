@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import PageHero from '@/components/sections/PageHero';
 import ProjectList from '@/components/sections/ProjectList';
 import FinalCTA from '@/components/sections/FinalCTA';
-import { projetos } from '@/data/projetos';
+import { getProjetos } from '@/lib/site-data';
 
 export const metadata: Metadata = {
   title: 'Projetos',
@@ -10,7 +10,10 @@ export const metadata: Metadata = {
   alternates: { canonical: '/projetos' },
 };
 
-export default function ProjetosPage() {
+export const revalidate = 60;
+
+export default async function ProjetosPage() {
+  const projetos = await getProjetos();
   return (
     <>
       <PageHero

@@ -1,11 +1,12 @@
 import type { MetadataRoute } from 'next';
 import { SITE } from '@/data/site';
-import { projetos } from '@/data/projetos';
+import { getProjetos } from '@/lib/site-data';
 import { solucoes } from '@/data/solucoes';
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const projetos = await getProjetos();
   const agora = new Date();
-  const fixas = ['', '/sobre', '/projetos', '/contato', '/privacidade', '/termos'];
+  const fixas = ['', '/sobre', '/projetos', '/contato', '/privacidade', '/cookies', '/termos'];
   return [
     ...fixas.map((p) => ({ url: `${SITE.url}${p}`, lastModified: agora, priority: p === '' ? 1 : 0.7 })),
     ...projetos.map((p) => ({ url: `${SITE.url}/projetos/${p.slug}`, lastModified: agora, priority: 0.6 })),

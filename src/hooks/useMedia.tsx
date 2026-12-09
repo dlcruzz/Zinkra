@@ -13,5 +13,6 @@ export function MediaProvider({ files, children }: { files: string[]; children: 
 export function useHasMedia(src?: string | null) {
   const set = useContext(MediaContext);
   if (!src) return false;
+  if (/^https?:\/\//.test(src)) return true; // mídia enviada pelo ERP (Supabase)
   return set.has(src.split('/').pop() ?? '');
 }

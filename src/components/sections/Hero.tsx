@@ -2,12 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { m } from 'framer-motion';
-import Button from '@/components/ui/Button';
+import { abrirLead } from '@/components/layout/LeadModal';
 import { LoopVideo } from '@/components/ui/Media';
 import { useVideoModal } from '@/components/layout/VideoModal';
 import { useIsMobile, usePrefersReducedMotion } from '@/hooks/useEnv';
 import { media } from '@/data/media';
-import { whatsappLink } from '@/data/site';
 
 // A cena 3D é carregada à parte, só no navegador e bem depois da primeira pintura.
 const HeroScene = dynamic(() => import('@/components/three/HeroScene'), { ssr: false });
@@ -74,7 +73,7 @@ export default function Hero() {
     // Assim o texto e a rolagem carregam leves, e a cena aparece quando já dá para aproveitá-la.
     const events = ['pointermove', 'pointerdown', 'touchstart', 'scroll', 'keydown'] as const;
     events.forEach((e) => window.addEventListener(e, start, { once: true, passive: true }));
-    const timer = setTimeout(start, 5000);
+    const timer = setTimeout(start, 900);
     return () => {
       clearTimeout(timer);
       events.forEach((e) => window.removeEventListener(e, start));
@@ -123,9 +122,9 @@ export default function Hero() {
               Ver vídeo da Zinkra
             </button>
           </span>
-          <Button href={whatsappLink('Olá! Vim pelo site da Zinkra e quero conversar sobre um projeto.')} external variant="outline" size="lg">
+          <button type="button" onClick={abrirLead} data-track="hero falar com a gente" className="keycap !px-8 !py-4 !text-base">
             Falar com a gente
-          </Button>
+          </button>
         </div>
       </div>
 

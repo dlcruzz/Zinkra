@@ -12,6 +12,7 @@ const P = {
   doc: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
   building: 'M3 21V8l9-5 9 5v13M9 21v-6h6v6',
   folder: 'M3 6h6l2 2h10v11H3z',
+  globe: 'M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9S9.500 5.500 12 3z',
   check: 'M4 12l5 5L20 6',
   cal: 'M4 5h16v15H4zM4 9h16M9 3v4M15 3v4',
   down: 'M12 5v14M6 13l6 6 6-6',

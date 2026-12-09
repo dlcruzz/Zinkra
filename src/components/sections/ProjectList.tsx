@@ -80,7 +80,11 @@ export default function ProjectList({ itens }: { itens: Projeto[] }) {
               transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
               className="relative h-[260px] w-[380px] overflow-hidden rounded-2xl border border-line shadow-2xl shadow-black/50"
             >
-              <MediaImage src={ativo.imagem} alt="" sizes="380px" label={ativo.nome} />
+              {ativo.motion ? (
+                <video src={ativo.motion} className="absolute inset-0 h-full w-full object-cover" autoPlay muted loop playsInline />
+              ) : (
+                <MediaImage src={ativo.imagem} alt="" sizes="380px" label={ativo.nome} />
+              )}
             </m.div>
           )}
         </AnimatePresence>

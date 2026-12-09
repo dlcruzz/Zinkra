@@ -5,24 +5,27 @@ import PageHero from '@/components/sections/PageHero';
 import FinalCTA from '@/components/sections/FinalCTA';
 import Reveal from '@/components/ui/Reveal';
 import { MediaImage } from '@/components/ui/Media';
-import { getProjeto, projetos } from '@/data/projetos';
+import { getProjetos } from '@/lib/site-data';
 import { SITE } from '@/data/site';
 
 type Props = { params: Promise<{ slug: string }> };
 
-export function generateStaticParams() {
-  return projetos.map((p) => ({ slug: p.slug }));
+export const revalidate = 60;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return (await getProjetos()).map((p) => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const p = getProjeto(slug);
+  const p = (await getProjetos()).find((x) => x.slug === slug);
   if (!p) return {};
   return {
     title: p.nome,
     description: p.resumo,
     alternates: { canonical: `/projetos/${p.slug}` },
-    openGraph: { title: `${p.nome} | Zinkra`, description: p.resumo, images: [p.imagem] },
+    openGraph: { title: `${p.nome} | Zinkra`, description: p.resumo, ...(p.imagem ? { images: [p.imagem] } : {}) },
   };
 }
 
@@ -37,7 +40,8 @@ function Bloco({ titulo, texto, delay = 0 }: { titulo: string; texto: string; de
 
 export default async function ProjetoPage({ params }: Props) {
   const { slug } = await params;
-  const p = getProjeto(slug);
+  const projetos = await getProjetos();
+  const p = projetos.find((x) => x.slug === slug);
   if (!p) notFound();
 
   const i = projetos.findIndex((x) => x.slug === slug);
@@ -59,8 +63,12 @@ export default async function ProjetoPage({ params }: Props) {
 
       <div className="container-x">
         <Reveal>
-          <div className="relative aspect-[16/9] overflow-hidden rounded-3xl border border-line">
-            <MediaImage src={p.imagem} alt={`Imagem do projeto ${p.nome}`} priority sizes="(min-width:1440px) 1330px, 94vw" label={p.nome} />
+          <div className="relative aspect-[16/9] overflow-hidden rounded-3xl border border-line bg-black">
+            {p.motion ? (
+              <video src={p.motion} poster={p.imagem || undefined} className="absolute inset-0 h-full w-full object-cover" autoPlay muted loop playsInline controls preload="metadata" aria-label={`Motion do projeto ${p.nome}`} />
+            ) : (
+              <MediaImage src={p.imagem} alt={`Imagem do projeto ${p.nome}`} priority sizes="(min-width:1440px) 1330px, 94vw" label={p.nome} />
+            )}
           </div>
         </Reveal>
 
@@ -86,14 +94,21 @@ export default async function ProjetoPage({ params }: Props) {
           </Reveal>
         </div>
 
-        {/* Galeria: usa as imagens extras quando existirem; senão mostra reservas elegantes */}
+        {/* Galeria: fotos e vídeos enviados pelo ERP; sem nenhum, mostra reservas elegantes */}
         <div className="mt-16 md:mt-24">
           <Reveal><h2 className="eyebrow mb-8">Galeria</h2></Reveal>
           <div className="grid gap-4 md:grid-cols-3">
-            {(p.galeria.length ? p.galeria : [p.imagem, p.imagem, p.imagem]).slice(0, 3).map((src, k) => (
-              <Reveal key={k} delay={k * 0.08}>
-                <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line">
-                  <MediaImage src={p.galeria.length ? src : `/media/_galeria-${p.slug}-${k + 1}.jpg`} alt={`${p.nome}, imagem ${k + 1}`} sizes="(min-width:768px) 33vw, 100vw" label={k === 0 ? p.nome : undefined} />
+            {(p.midias && p.midias.length
+              ? p.midias
+              : (p.galeria.length ? p.galeria : [p.imagem, p.imagem, p.imagem]).slice(0, 3).map((u, k) => ({ type: 'image' as const, url: p.galeria.length ? u : `/media/_galeria-${p.slug}-${k + 1}.jpg` }))
+            ).map((g, k) => (
+              <Reveal key={`${g.url}-${k}`} delay={(k % 3) * 0.08}>
+                <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line bg-black">
+                  {g.type === 'video' ? (
+                    <video src={g.url} className="absolute inset-0 h-full w-full object-cover" muted loop playsInline controls preload="metadata" aria-label={`${p.nome}, vídeo ${k + 1}`} />
+                  ) : (
+                    <MediaImage src={g.url} alt={`${p.nome}, imagem ${k + 1}`} sizes="(min-width:768px) 33vw, 100vw" label={k === 0 ? p.nome : undefined} />
+                  )}
                 </div>
               </Reveal>
             ))}

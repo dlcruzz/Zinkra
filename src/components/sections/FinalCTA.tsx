@@ -4,6 +4,7 @@ import Reveal from '@/components/ui/Reveal';
 import Button from '@/components/ui/Button';
 import { LoopVideo } from '@/components/ui/Media';
 import ContactForm from './ContactForm';
+import LeadForm from './LeadForm';
 import { media } from '@/data/media';
 import { whatsappLink } from '@/data/site';
 
@@ -59,9 +60,15 @@ export default function FinalCTA() {
               </p>
             </Reveal>
             <Reveal delay={0.1} className="mt-8">
-              <Button href={whatsappLink()} external size="lg">
-                Falar no WhatsApp
-              </Button>
+              <div className="rounded-xl border border-line bg-surface/80 p-6 md:p-7">
+                <p className="eyebrow mb-4">Orçamento rápido</p>
+                <LeadForm origem="rodape" />
+              </div>
+              <div className="mt-6">
+                <Button href={whatsappLink()} external variant="outline" size="lg">
+                  Prefiro o WhatsApp
+                </Button>
+              </div>
             </Reveal>
           </div>
           <div className="lg:col-span-7">

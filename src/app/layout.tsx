@@ -4,6 +4,9 @@ import './globals.css';
 import Providers from '@/components/layout/Providers';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
+import CookieBanner from '@/components/layout/CookieBanner';
+import Tracker from '@/components/layout/Tracker';
+import LeadModal from '@/components/layout/LeadModal';
 import { MediaProvider } from '@/hooks/useMedia';
 import { listarMidias } from '@/lib/media-server';
 import { SITE } from '@/data/site';
@@ -84,6 +87,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Navbar />
             <main id="conteudo">{children}</main>
             <Footer />
+            <CookieBanner />
+            <Tracker />
+            <LeadModal />
             <div className="grain" aria-hidden />
           </Providers>
         </MediaProvider>

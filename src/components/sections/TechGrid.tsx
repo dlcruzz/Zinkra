@@ -4,7 +4,7 @@ import { TechIcon } from '@/components/ui/Icons';
 
 const TECNOLOGIAS = ['React', 'Next.js', 'TypeScript', 'Node.js', 'Supabase', 'PostgreSQL', 'Vercel', 'Tailwind CSS', 'IA'];
 
-/** Grade de tecnologias: flutuam de leve e brilham ao passar o mouse (tudo em CSS, sem JavaScript). */
+/** Grade de tecnologias: blocos com volume que sobem ao passar o mouse e afundam ao apertar (tudo em CSS). */
 export default function TechGrid() {
   return (
     <section id="tecnologia" className="cv-auto py-24 md:py-40">
@@ -18,16 +18,11 @@ export default function TechGrid() {
           {TECNOLOGIAS.map((t, i) => (
             <li
               key={t}
-              className="group relative overflow-hidden rounded-2xl border border-line bg-surface/70 transition-colors duration-500 hover:border-brand/60"
-              style={{ animation: `float-y ${5 + (i % 4)}s ease-in-out ${i * -0.7}s infinite` }}
+              className="tile-3d group relative rounded-xl border border-line bg-surface"
+              style={{ ['--d' as string]: i % 2 ? '6px' : '8px' }}
             >
-              <span
-                aria-hidden
-                className="absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100"
-                style={{ background: 'radial-gradient(circle at 50% 45%, rgb(var(--brand)/0.3), transparent 65%)' }}
-              />
               <div className="relative flex h-36 flex-col items-center justify-center gap-4 text-fg/70 transition-all duration-500 group-hover:text-brand md:h-48">
-                <div className="transition-transform duration-500 ease-out group-hover:scale-110 group-hover:drop-shadow-[0_0_14px_rgb(var(--brand)/0.7)]">
+                <div className="transition-transform duration-150 ease-out group-hover:scale-110">
                   <TechIcon nome={t} size={52} />
                 </div>
                 <span className="text-sm font-medium tracking-wide text-fg">{t === 'IA' ? 'IA e automação' : t}</span>
