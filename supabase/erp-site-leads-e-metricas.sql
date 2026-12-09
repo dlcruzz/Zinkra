@@ -38,7 +38,7 @@ begin
 
   -- funil: "quente" se existir, senão "fria", senão o primeiro
   select id into v_pipe from public.pipelines
-   order by (slug = 'quente') desc, (slug = 'fria') desc, created_at limit 1;
+   where active order by (slug = 'quente') desc, (slug = 'fria') desc, sort limit 1;
   select id into v_stage from public.pipeline_stages where pipeline_id = v_pipe order by sort limit 1;
 
   insert into public.leads (company, phone, niche, origin, pipeline_id, stage_id, notes,

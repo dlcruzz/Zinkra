@@ -30,10 +30,13 @@ export default function Cursor() {
     const yTo = gsap.quickTo(el, 'y', { duration: 0.25, ease: 'power3.out' });
     const scaleTo = gsap.quickTo(el, 'scale', { duration: 0.4, ease: 'power3.out' });
 
+    let ultimo: EventTarget | null = null;
     const move = (e: PointerEvent) => {
       xTo(e.clientX);
       yTo(e.clientY);
       el.style.opacity = '1';
+      // reavalia ao mover: cobre elementos que aparecem sob o mouse parado (ex.: janelas que abrem)
+      if (e.target !== ultimo) { ultimo = e.target; over(e); }
     };
     const over = (e: PointerEvent) => {
       const t = e.target as HTMLElement;
@@ -44,7 +47,9 @@ export default function Cursor() {
         return;
       }
       setLabel('');
-      if (t.closest('a, button, input, textarea, select, summary, [role="button"]')) scaleTo(0.42);
+      // campos de texto usam o cursor nativo: a bolinha some para não cobrir o que se digita
+      if (t.closest('input, textarea, select')) scaleTo(0);
+      else if (t.closest('a, button, summary, [role="button"]')) scaleTo(0.42);
       else scaleTo(0.18);
     };
     const leaveDoc = () => (el.style.opacity = '0');
